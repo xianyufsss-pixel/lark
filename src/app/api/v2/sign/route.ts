@@ -29,6 +29,11 @@ export async function POST(req: NextRequest) {
   const [storage] = await db.select().from(storages).where(eq(storages.id, image.storageId)).limit(1);
   if (!storage) return apiError('存储不存在', 404);
 
+  // 对象存储的图片直连云端域名，本站签名参数对其无效
+  if (storage.driver !== 'local') {
+    return apiError('签名直链仅适用于本地存储。对象存储请使用云厂商的私有读签名或 Referer 防盗链');
+  }
+
   const ttl = Math.min(30 * 24 * 3600, Math.max(60, Number(body.ttl) || 3600));
   const { e, s } = signedQuery(image.pathname, ttl);
   const raw = storageUrl(storage, image.pathname);
