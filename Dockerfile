@@ -2,7 +2,7 @@ FROM node:22-bookworm-slim AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
   && rm -rf /var/lib/apt/lists/*
-RUN corepack enable
+RUN npm install -g pnpm@10
 
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -13,7 +13,7 @@ RUN pnpm build
 
 FROM node:22-bookworm-slim AS runner
 
-RUN corepack enable
+RUN npm install -g pnpm@10
 WORKDIR /app
 ENV NODE_ENV=production
 ENV LARK_DATA_DIR=/app/data
