@@ -73,7 +73,12 @@ export function UploaderProvider({ children }: { children: React.ReactNode }) {
             /* ignore */
           }
           if (xhr.status >= 200 && xhr.status < 300 && json?.status === 'success') {
-            patch(item.id, { status: 'done', progress: 100, message: '上传完成' });
+            const dedupe = json?.data?.dedupe === true;
+            patch(item.id, {
+              status: 'done',
+              progress: 100,
+              message: dedupe ? '已存在，秒传完成' : '上传完成',
+            });
           } else {
             const msg = json?.message || `上传失败（${xhr.status}）`;
             patch(item.id, { status: 'error', message: msg });

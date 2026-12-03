@@ -5,6 +5,7 @@ import { useWorkspace } from './Workspace';
 import { toast } from '@/lib/toast';
 import { formatBytes, formatDate, cn } from '@/lib/utils';
 import { ShareDialog } from './ShareDialog';
+import { withOrigin } from '@/lib/link';
 import type { ApiImage } from '@/lib/types';
 
 type Format = 'url' | 'markdown' | 'html' | 'bbcode';
@@ -57,7 +58,7 @@ export function ImageDrawer({
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(withOrigin(text));
       toast(`${FORMAT_LABEL[format]}已复制`);
     } catch {
       toast('复制失败', 'error');

@@ -45,10 +45,12 @@ const NAV: NavItem[] = [
 export function AppShell({
   user,
   siteName,
+  demo,
   children,
 }: {
   user: { id: number; name: string; email: string; isAdmin: boolean };
   siteName: string;
+  demo?: boolean;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -281,7 +283,14 @@ export function AppShell({
         </nav>
       </header>
 
-      <main className="lg:pl-[236px]">{children}</main>
+      <main className="lg:pl-[236px]">
+        {demo && (
+          <div className="border-b border-[#efe0bd] bg-[#fffbf0] px-4 py-2 text-center text-[11.5px] leading-relaxed text-[#8a6a1f]">
+            演示实例 · 已自动登录管理员，可直接上传与浏览；公开链接，请勿上传私密图片
+          </div>
+        )}
+        {children}
+      </main>
     </div>
   );
 }

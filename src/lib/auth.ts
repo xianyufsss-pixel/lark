@@ -23,6 +23,27 @@ async function userById(id: number): Promise<User | null> {
   return row ?? null;
 }
 
+/**
+ * 演示模式：仅在 LARK_DEMO=1 时开启。
+ * 用于公网演示链接（反向代理会剥离 Cookie / Authorization），
+ * 让访问者无需登录即可浏览和操作。绝不要在生产环境开启。
+ */
+export const DEMO_MODE = process.env.LARK_DEMO === '1';
+
+let cachedDemoUser: User | null = null;
+
+async function demoUser(): Promise<User | null> {
+  if (!DEMO_MODE) return null;
+  if (cachedDemoUser) return cachedDemoUser;
+  const [first] = await db
+    .select()
+    .from(users)
+    .where(and(eq(users.isAdmin, 1), eq(users.status, 'active')))
+    .limit(1);
+  cachedDemoUser = first ?? null;
+  return cachedDemoUser;
+}
+
 /** 从 Authorization: Bearer 1|xxx 解析令牌 */
 async function userByToken(raw: string): Promise<AuthContext | null> {
   const hash = sha256(raw);
@@ -51,24 +72,28 @@ export async function getAuthFromRequest(req: NextRequest): Promise<AuthContext 
   if (header?.toLowerCase().startsWith('bearer ')) {
     const ctx = await userByToken(header.slice(7).trim());
     if (ctx) return ctx;
-    return null;
   }
 
   const payload = verifySession(req.cookies.get(SESSION_COOKIE)?.value);
-  if (!payload) return null;
-  const user = await userById(payload.uid);
-  if (!user || !isActive(user)) return null;
-  return { user, via: 'session' };
+  if (payload) {
+    const user = await userById(payload.uid);
+    if (user && isActive(user)) return { user, via: 'session' };
+  }
+
+  const demo = await demoUser();
+  if (demo) return { user: demo, via: 'session' };
+  return null;
 }
 
 /** 服务端组件里读取当前用户 */
 export async function getSessionUser(): Promise<User | null> {
   const store = await cookies();
   const payload = verifySession(store.get(SESSION_COOKIE)?.value);
-  if (!payload) return null;
-  const user = await userById(payload.uid);
-  if (!user || !isActive(user)) return null;
-  return user;
+  if (payload) {
+    const user = await userById(payload.uid);
+    if (user && isActive(user)) return user;
+  }
+  return demoUser();
 }
 
 export function createSessionCookie(userId: number) {

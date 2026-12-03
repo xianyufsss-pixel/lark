@@ -6,6 +6,7 @@ import { useWorkspace } from '@/components/Workspace';
 import { useUploader } from '@/components/Uploader';
 import { ImageDrawer } from '@/components/ImageDrawer';
 import { toast } from '@/lib/toast';
+import { withOrigin } from '@/lib/link';
 import { formatBytes } from '@/lib/utils';
 import type { ApiImage, ImageMeta } from '@/lib/types';
 
@@ -346,7 +347,7 @@ function ImageCard({
 
   async function copy(text: string, label: string) {
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(withOrigin(text));
       toast(`${label}已复制`);
     } catch {
       toast('复制失败，请手动选择', 'error');

@@ -47,9 +47,53 @@ export function sanitizePathname(p: string) {
     .join('/');
 }
 
+/**
+ * 推断对外可访问的站点源地址。
+ * 反向代理常把 x-forwarded-host 写成内网地址（127.0.0.1），
+ * 直接使用会生成 https://127.0.0.1/i/... 这种前端加载不了的链接，
+ * 所以这里跳过私网地址；全部不可用时返回空串，让调用方退化为相对路径。
+ */
+const PRIVATE_HOST =
+  /^(localhost|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|0\.0\.0\.0|\[?::1\]?|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|169\.254\.\d{1,3}\.\d{1,3})(:\d+)?$/i;
+
 export function requestOrigin(req: Request) {
-  const proto = req.headers.get('x-forwarded-proto') || 'http';
-  const host = req.headers.get('x-forwarded-host') || req.headers.get('host') || 'localhost:3000';
+  const fixed = (process.env.LARK_PUBLIC_URL || '').replace(/\/+$/, '');
+  if (fixed) return fixed;
+
+  const candidates = [
+    req.headers.get('x-forwarded-host'),
+    req.headers.get('x-original-host'),
+    req.headers.get('x-forwarded-server'),
+    req.headers.get('host'),
+  ];
+  const host = candidates
+    .map((h) => (h ? h.split(',')[0].trim() : ''))
+    .find((h) => h && !PRIVATE_HOST.test(h));
+
+  if (!host) {
+    // 代理连 Host 都改写成内网地址时，退而用浏览器带来的 Referer 还原对外地址
+    const referer = req.headers.get('referer');
+    if (referer) {
+      try {
+        const u = new URL(referer);
+        if (!PRIVATE_HOST.test(u.host)) return `${u.protocol}//${u.host}`;
+      } catch {
+        /* 忽略非法 Referer */
+      }
+    }
+    return '';
+  }
+
+  const protoHeader = (req.headers.get('x-forwarded-proto') || '').split(',')[0].trim();
+  let proto = protoHeader || 'https';
+  if (!protoHeader) {
+    try {
+      const parsed = new URL(req.url);
+      proto = parsed.protocol.replace(':', '');
+    } catch {
+      /* 保持默认 */
+    }
+  }
   return `${proto}://${host}`;
 }
 
