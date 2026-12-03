@@ -1,0 +1,15 @@
+services:
+  lark:
+    build: .
+    container_name: lark
+    restart: unless-stopped
+    ports:
+      - '3000:3000'
+    volumes:
+      - ./data:/app/data
+    environment:
+      LARK_DATA_DIR: /app/data
+      LARK_PUBLIC_URL: ${LARK_PUBLIC_URL:-}
+      LARK_SECRET: ${LARK_SECRET:-}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@lark.local}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-lark1234}

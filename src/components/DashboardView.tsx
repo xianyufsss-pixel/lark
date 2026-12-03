@@ -1,0 +1,484 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { useWorkspace } from '@/components/Workspace';
+import { useUploader } from '@/components/Uploader';
+import { ImageDrawer } from '@/components/ImageDrawer';
+import { toast } from '@/lib/toast';
+import { formatBytes } from '@/lib/utils';
+import type { ApiImage, ImageMeta } from '@/lib/types';
+
+export function DashboardView() {
+  const params = useSearchParams();
+  const albumParam = params.get('album');
+  const trash = params.get('trash') === '1';
+
+  const { albums, profile, refreshProfile } = useWorkspace();
+  const { open } = useUploader();
+
+  const [images, setImages] = useState<ApiImage[]>([]);
+  const [meta, setMeta] = useState<ImageMeta | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [q, setQ] = useState('');
+  const [debouncedQ, setDebouncedQ] = useState('');
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [detail, setDetail] = useState<ApiImage | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const albumId = albumParam ? Number(albumParam) : null;
+  const albumName = albumId ? albums.find((a) => a.id === albumId)?.name : null;
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQ(q.trim()), 320);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  useEffect(() => {
+    setSelected(new Set());
+  }, [albumId, trash, debouncedQ]);
+
+  const load = async (page: number, append: boolean) => {
+    if (append) setLoadingMore(true);
+    else setLoading(true);
+
+    const sp = new URLSearchParams();
+    sp.set('page', String(page));
+    sp.set('per_page', '30');
+    if (albumId) sp.set('album_id', String(albumId));
+    if (trash) sp.set('trash', '1');
+    if (debouncedQ) sp.set('q', debouncedQ);
+
+    try {
+      const res = await fetch(`/api/v2/images?${sp.toString()}`, { cache: 'no-store' });
+      const json = await res.json();
+      if (json.status === 'success') {
+        const list: ApiImage[] = json.data.data;
+        setImages((prev) => (append ? [...prev, ...list] : list));
+        setMeta(json.data.meta);
+      } else {
+        toast(json.message || '加载失败', 'error');
+      }
+    } catch {
+      toast('网络异常，请刷新重试', 'error');
+    } finally {
+      setLoading(false);
+      setLoadingMore(false);
+    }
+  };
+
+  useEffect(() => {
+    void load(1, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [albumId, trash, debouncedQ]);
+
+  useEffect(() => {
+    const handler = () => void load(1, false);
+    window.addEventListener('lark:uploaded', handler);
+    return () => window.removeEventListener('lark:uploaded', handler);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [albumId, trash, debouncedQ]);
+
+  const toggle = (id: number) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const allSelected = images.length > 0 && images.every((i) => selected.has(i.id));
+
+  const batch = async (action: 'trash' | 'restore' | 'purge') => {
+    if (selected.size === 0) return;
+    if (action === 'purge' && !window.confirm(`彻底删除 ${selected.size} 张图片？文件将从存储中移除，不可恢复。`)) return;
+    setBusy(true);
+    try {
+      const res = await fetch('/api/v2/images', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ids: [...selected],
+          restore: action === 'restore',
+          force: action === 'purge',
+        }),
+      });
+      const json = await res.json();
+      if (json.status !== 'success') {
+        toast(json.message || '操作失败', 'error');
+        return;
+      }
+      toast(action === 'trash' ? '已移入回收站' : action === 'restore' ? '已恢复' : '已彻底删除');
+      setSelected(new Set());
+      await load(1, false);
+      void refreshProfile();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const totalSize = useMemo(() => images.reduce((s, i) => s + i.size, 0), [images]);
+
+  return (
+    <div className="min-h-dvh">
+      <header className="sticky top-0 z-30 border-b border-line/70 bg-canvas/85 px-5 py-4 backdrop-blur-md lg:px-9 lg:py-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-baseline gap-3">
+            <h1 className="text-[22px] font-semibold tracking-tight lg:text-[25px]">
+              {trash ? '回收站' : albumName || '图片库'}
+            </h1>
+            <span className="text-[12px] text-muted">
+              {meta ? `${meta.total} 张` : '—'}
+              {!trash && images.length > 0 && (
+                <span className="hidden sm:inline"> · 本页 {formatBytes(totalSize)}</span>
+              )}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div className="relative hidden sm:block">
+              <svg
+                viewBox="0 0 16 16"
+                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+              >
+                <circle cx="7.2" cy="7.2" r="4.2" />
+                <path d="M10.4 10.4L13 13" strokeLinecap="round" />
+              </svg>
+              <input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="搜索文件名"
+                className="h-9 w-[200px] rounded-xl border border-line bg-surface pl-9 pr-3 text-[12.5px] outline-none transition focus:border-accent/50 focus:ring-4 focus:ring-accent/[0.06]"
+              />
+            </div>
+
+            {!trash && (
+              <button onClick={open} className="btn-primary h-9 px-3.5 text-[13px]">
+                <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.8">
+                  <path d="M8 3v10M3 8h10" strokeLinecap="round" />
+                </svg>
+                上传图片
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <div className="px-5 py-5 lg:px-9 lg:py-6">
+        {loading ? (
+          <div className="columns-2 gap-3.5 sm:columns-3 xl:columns-4 2xl:columns-5">
+            {Array.from({ length: 10 }).map((_, i) => (
+              <div
+                key={i}
+                className="skeleton mb-3.5 break-inside-avoid rounded-xl"
+                style={{ height: `${140 + ((i * 37) % 120)}px` }}
+              />
+            ))}
+          </div>
+        ) : images.length === 0 ? (
+          <EmptyState trash={trash} onUpload={open} />
+        ) : (
+          <>
+            <div className="columns-2 gap-3.5 sm:columns-3 xl:columns-4 2xl:columns-5">
+              {images.map((img) => (
+                <ImageCard
+                  key={img.id}
+                  image={img}
+                  selected={selected.has(img.id)}
+                  onToggle={(e) => {
+                    e.stopPropagation();
+                    toggle(img.id);
+                  }}
+                  onOpen={() => setDetail(img)}
+                  trash={trash}
+                  onChanged={() => {
+                    void load(1, false);
+                    void refreshProfile();
+                  }}
+                />
+              ))}
+            </div>
+
+            {meta && meta.current_page < meta.last_page && (
+              <div className="mt-8 flex justify-center">
+                <button
+                  onClick={() => void load(meta.current_page + 1, true)}
+                  disabled={loadingMore}
+                  className="btn-outline px-5"
+                >
+                  {loadingMore ? '加载中…' : '加载更多'}
+                </button>
+              </div>
+            )}
+
+            {images.length > 0 && (
+              <div className="mt-10 flex items-center justify-between border-t border-line pt-4 text-[11.5px] text-muted">
+                <button
+                  onClick={() =>
+                    setSelected(allSelected ? new Set() : new Set(images.map((i) => i.id)))
+                  }
+                  className="rounded-md px-2 py-1 hover:bg-black/[0.04] hover:text-ink"
+                >
+                  {allSelected ? '取消全选' : '全选本页'}
+                </button>
+                <span>共 {meta?.total ?? images.length} 张图片</span>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {selected.size > 0 && (
+        <div className="fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 animate-fade-up items-center gap-3 rounded-2xl border border-white/10 bg-ink px-4 py-2.5 text-white shadow-[0_18px_50px_-15px_rgba(0,0,0,0.5)]">
+          <span className="text-[12.5px] tabular-nums">已选 {selected.size} 张</span>
+          <span className="h-4 w-px bg-white/15" />
+          {trash ? (
+            <>
+              <button
+                onClick={() => void batch('restore')}
+                disabled={busy}
+                className="rounded-lg px-2.5 py-1 text-[12.5px] hover:bg-white/10 disabled:opacity-50"
+              >
+                恢复
+              </button>
+              <button
+                onClick={() => void batch('purge')}
+                disabled={busy}
+                className="rounded-lg px-2.5 py-1 text-[12.5px] text-[#ff9d9d] hover:bg-white/10 disabled:opacity-50"
+              >
+                彻底删除
+              </button>
+            </>
+          ) : (
+            <button
+              onClick={() => void batch('trash')}
+              disabled={busy}
+              className="rounded-lg px-2.5 py-1 text-[12.5px] text-[#ff9d9d] hover:bg-white/10 disabled:opacity-50"
+            >
+              移入回收站
+            </button>
+          )}
+          <span className="h-4 w-px bg-white/15" />
+          <button
+            onClick={() => setSelected(new Set())}
+            className="rounded-lg px-2.5 py-1 text-[12.5px] text-white/60 hover:bg-white/10"
+          >
+            取消
+          </button>
+        </div>
+      )}
+
+      <ImageDrawer
+        image={detail}
+        onClose={() => setDetail(null)}
+        onChanged={async () => {
+          await load(1, false);
+          void refreshProfile();
+        }}
+      />
+    </div>
+  );
+}
+
+function EmptyState({ trash, onUpload }: { trash: boolean; onUpload: () => void }) {
+  if (trash) {
+    return (
+      <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-line bg-surface/50 py-24 text-center">
+        <div className="text-[14px] font-medium">回收站是空的</div>
+        <p className="mt-1.5 text-[12.5px] text-muted">删除的图片会先放到这里，随时可以恢复。</p>
+      </div>
+    );
+  }
+
+  return (
+    <button
+      onClick={onUpload}
+      className="group flex w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#dddad1] bg-surface/60 py-24 text-center transition hover:border-accent/40 hover:bg-accent-soft/30"
+    >
+      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#f1efe9] text-ink-soft transition group-hover:bg-accent-soft group-hover:text-accent">
+        <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.5">
+          <path d="M12 16V5m0 0L8 9m4-4l4 4" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M4 15v3.4A1.6 1.6 0 0 0 5.6 20h12.8a1.6 1.6 0 0 0 1.6-1.6V15" strokeLinecap="round" />
+        </svg>
+      </div>
+      <div className="mt-4 text-[15px] font-medium">拖拽图片到这里</div>
+      <p className="mt-1.5 text-[12.5px] text-muted">
+        也可以点击选择文件，或直接 <kbd className="rounded border border-line bg-white px-1.5 py-0.5 font-mono text-[10.5px]">Ctrl</kbd>
+        <span className="mx-0.5">+</span>
+        <kbd className="rounded border border-line bg-white px-1.5 py-0.5 font-mono text-[10.5px]">V</kbd> 粘贴
+      </p>
+    </button>
+  );
+}
+
+function ImageCard({
+  image,
+  selected,
+  onToggle,
+  onOpen,
+  trash,
+  onChanged,
+}: {
+  image: ApiImage;
+  selected: boolean;
+  onToggle: (e: React.MouseEvent) => void;
+  onOpen: () => void;
+  trash: boolean;
+  onChanged: () => void;
+}) {
+  const [loaded, setLoaded] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menu) return;
+    const close = (e: MouseEvent) => {
+      if (!menuRef.current?.contains(e.target as Node)) setMenu(false);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [menu]);
+
+  async function copy(text: string, label: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(`${label}已复制`);
+    } catch {
+      toast('复制失败，请手动选择', 'error');
+    }
+    setMenu(false);
+  }
+
+  async function remove() {
+    if (!window.confirm(trash ? '彻底删除这张图片？不可恢复。' : '移入回收站？')) return;
+    const res = await fetch(`/api/v2/images/${image.id}${trash ? '?force=1' : ''}`, { method: 'DELETE' });
+    const json = await res.json();
+    if (json.status === 'success') {
+      toast(trash ? '已彻底删除' : '已移入回收站');
+      onChanged();
+    } else {
+      toast(json.message || '删除失败', 'error');
+    }
+    setMenu(false);
+  }
+
+  return (
+    <div
+      onClick={onOpen}
+      className={`group relative mb-3.5 break-inside-avoid cursor-pointer overflow-hidden rounded-xl border bg-surface transition-all duration-200 ${
+        selected ? 'border-accent ring-2 ring-accent/25' : 'border-line hover:border-[#d6d3c9]'
+      }`}
+    >
+      {!loaded && <div className="skeleton absolute inset-0" />}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={image.thumb_url}
+        alt={image.filename}
+        loading="lazy"
+        onLoad={() => setLoaded(true)}
+        className={`block w-full transition-transform duration-500 group-hover:scale-[1.02] ${
+          loaded ? 'opacity-100' : 'opacity-0'
+        }`}
+        style={{ aspectRatio: `${image.width || 4} / ${image.height || 3}` }}
+      />
+
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/25 opacity-0 transition-opacity duration-200 group-hover:opacity-100" />
+
+      <div className="absolute left-2.5 top-2.5 flex items-center gap-1.5 opacity-0 transition group-hover:opacity-100">
+        <button
+          onClick={onToggle}
+          className={`flex h-6 w-6 items-center justify-center rounded-md border transition ${
+            selected
+              ? 'border-accent bg-accent text-white'
+              : 'border-white/50 bg-black/25 text-white backdrop-blur hover:bg-black/40'
+          }`}
+          aria-label="选择"
+        >
+          {selected && (
+            <svg viewBox="0 0 16 16" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="2.2">
+              <path d="M3.5 8.2l3 3 6-6.4" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          )}
+        </button>
+      </div>
+
+      <div className="absolute right-2 top-2 flex items-center gap-1 opacity-0 transition group-hover:opacity-100" ref={menuRef}>
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            void copy(image.links.url, '链接');
+          }}
+          className="flex h-7 w-7 items-center justify-center rounded-md bg-black/30 text-white backdrop-blur transition hover:bg-black/50"
+          title="复制链接"
+        >
+          <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.5">
+            <rect x="5.5" y="5.5" width="7" height="7" rx="1.4" />
+            <path d="M10.5 5.5V4.2A1.2 1.2 0 0 0 9.3 3H4.2A1.2 1.2 0 0 0 3 4.2v5.1a1.2 1.2 0 0 0 1.2 1.2h1.3" strokeLinecap="round" />
+          </svg>
+        </button>
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            setMenu((v) => !v);
+          }}
+          className="flex h-7 w-7 items-center justify-center rounded-md bg-black/30 text-white backdrop-blur transition hover:bg-black/50"
+          title="更多"
+        >
+          <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="currentColor">
+            <circle cx="4" cy="8" r="1.1" />
+            <circle cx="8" cy="8" r="1.1" />
+            <circle cx="12" cy="8" r="1.1" />
+          </svg>
+        </button>
+
+        {menu && (
+          <div
+            className="absolute right-0 top-8 w-[164px] animate-scale-in overflow-hidden rounded-xl border border-line bg-surface py-1 shadow-[0_16px_40px_-12px_rgba(20,20,30,0.3)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <MenuItem onClick={() => void copy(image.links.url, '链接')}>复制直链</MenuItem>
+            <MenuItem onClick={() => void copy(image.links.markdown, 'Markdown')}>复制 Markdown</MenuItem>
+            <MenuItem onClick={() => void copy(image.links.html, 'HTML')}>复制 HTML</MenuItem>
+            <div className="my-1 h-px bg-line-soft" />
+            <MenuItem danger onClick={() => void remove()}>
+              {trash ? '彻底删除' : '移入回收站'}
+            </MenuItem>
+          </div>
+        )}
+      </div>
+
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 translate-y-1 p-3 opacity-0 transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100">
+        <div className="truncate text-[12px] font-medium text-white">{image.filename}</div>
+        <div className="mt-0.5 text-[10.5px] text-white/70">
+          {image.width}×{image.height} · {formatBytes(image.size)}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MenuItem({
+  children,
+  onClick,
+  danger,
+}: {
+  children: React.ReactNode;
+  onClick: () => void;
+  danger?: boolean;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className={`block w-full px-3 py-1.5 text-left text-[12.5px] transition hover:bg-black/[0.04] ${
+        danger ? 'text-danger' : 'text-ink-soft hover:text-ink'
+      }`}
+    >
+      {children}
+    </button>
+  );
+}

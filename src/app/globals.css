@@ -1,0 +1,176 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans:
+    'Inter', ui-sans-serif, system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', sans-serif;
+
+  --color-canvas: #f5f4f0;
+  --color-surface: #ffffff;
+  --color-ink: #17171c;
+  --color-ink-soft: #4a4a55;
+  --color-muted: #82828e;
+  --color-line: #e6e4dd;
+  --color-line-soft: #efeee9;
+
+  --color-accent: #4b46e0;
+  --color-accent-hover: #3f3ac9;
+  --color-accent-soft: #eeeeff;
+
+  --color-danger: #d64545;
+  --color-danger-soft: #fdeeee;
+
+  --radius-xl2: 18px;
+}
+
+* {
+  border-color: var(--color-line);
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: #d9d7ff;
+}
+
+/* 细滚动条 */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: #d5d3cc;
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #bcbab2;
+  background-clip: content-box;
+}
+
+@layer components {
+  .btn,
+  .btn-primary,
+  .btn-ghost,
+  .btn-outline,
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium
+      transition-all duration-150 select-none disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-primary {
+    @apply bg-accent text-white hover:bg-accent-hover active:scale-[0.98]
+      shadow-[0_1px_2px_rgba(23,23,28,0.12),0_6px_16px_-8px_rgba(75,70,224,0.6)];
+  }
+
+  .btn-ghost {
+    @apply text-ink-soft hover:bg-black/[0.045] active:scale-[0.98];
+  }
+
+  .btn-outline {
+    @apply border border-line bg-surface text-ink hover:border-[#d8d5cc] hover:bg-[#faf9f6]
+      active:scale-[0.98];
+  }
+
+  .btn-danger {
+    @apply bg-danger text-white hover:brightness-95 active:scale-[0.98];
+  }
+
+  .input {
+    @apply w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm text-ink
+      placeholder:text-muted/70 outline-none transition
+      focus:border-accent/60 focus:ring-4 focus:ring-accent/[0.08];
+  }
+
+  .card {
+    @apply rounded-2xl border border-line bg-surface;
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1
+      text-[11px] font-medium text-ink-soft;
+  }
+}
+
+@keyframes lark-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes lark-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes lark-scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes lark-shimmer {
+  0% {
+    background-position: -600px 0;
+  }
+  100% {
+    background-position: 600px 0;
+  }
+}
+
+@keyframes lark-slide-in {
+  from {
+    transform: translateX(28px);
+    opacity: 0.5;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.animate-slide-in {
+  animation: lark-slide-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-fade-up {
+  animation: lark-fade-up 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.animate-fade {
+  animation: lark-fade 0.2s ease both;
+}
+.animate-scale-in {
+  animation: lark-scale-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.skeleton {
+  background: linear-gradient(90deg, #eeece7 0%, #f7f6f2 40%, #eeece7 80%);
+  background-size: 600px 100%;
+  animation: lark-shimmer 1.4s linear infinite;
+}

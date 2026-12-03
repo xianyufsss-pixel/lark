@@ -1,0 +1,126 @@
+import { sqliteTable, integer, text, index, uniqueIndex } from 'drizzle-orm/sqlite-core';
+
+export const roleGroups = sqliteTable('role_groups', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  name: text('name').notNull(),
+  isDefault: integer('is_default').notNull().default(0),
+  /** 容量上限（字节），0 表示不限 */
+  maxCapacity: integer('max_capacity').notNull().default(0),
+  /** 单文件上限（字节），0 表示不限 */
+  maxFileSize: integer('max_file_size').notNull().default(0),
+  /** 允许的后缀，逗号分隔 */
+  allowedExt: text('allowed_ext').notNull().default('jpg,jpeg,png,gif,webp,avif'),
+  /** 每分钟上传次数，0 表示不限 */
+  ratePerMin: integer('rate_per_min').notNull().default(0),
+  permissions: text('permissions').notNull().default('{}'),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const users = sqliteTable('users', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  email: text('email').notNull().unique(),
+  password: text('password').notNull(),
+  name: text('name').notNull(),
+  roleGroupId: integer('role_group_id').notNull().default(1),
+  capacityUsed: integer('capacity_used').notNull().default(0),
+  isAdmin: integer('is_admin').notNull().default(0),
+  status: text('status').notNull().default('active'),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const storages = sqliteTable('storages', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  name: text('name').notNull(),
+  driver: text('driver').notNull().default('local'),
+  /** 加密后的 JSON 配置 */
+  config: text('config').notNull().default('{}'),
+  /** 公开访问域名，本地驱动留空即可 */
+  publicUrl: text('public_url').notNull().default(''),
+  pathTemplate: text('path_template').notNull().default('{Y}/{m}/{d}/{hash}.{ext}'),
+  isDefault: integer('is_default').notNull().default(0),
+  enabled: integer('enabled').notNull().default(1),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const storageRoleGroup = sqliteTable(
+  'storage_role_group',
+  {
+    storageId: integer('storage_id').notNull(),
+    roleGroupId: integer('role_group_id').notNull(),
+  },
+  (t) => [uniqueIndex('uq_storage_group').on(t.storageId, t.roleGroupId)],
+);
+
+export const albums = sqliteTable('albums', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  userId: integer('user_id').notNull(),
+  name: text('name').notNull(),
+  password: text('password').notNull().default(''),
+  isPublic: integer('is_public').notNull().default(0),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const images = sqliteTable(
+  'images',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id').notNull(),
+    storageId: integer('storage_id').notNull(),
+    albumId: integer('album_id'),
+    filename: text('filename').notNull(),
+    pathname: text('pathname').notNull(),
+    mimetype: text('mimetype').notNull(),
+    extension: text('extension').notNull(),
+    size: integer('size').notNull(),
+    width: integer('width').notNull().default(0),
+    height: integer('height').notNull().default(0),
+    md5: text('md5').notNull(),
+    sha1: text('sha1').notNull().default(''),
+    isPublic: integer('is_public').notNull().default(1),
+    status: text('status').notNull().default('active'),
+    createdAt: integer('created_at').notNull(),
+    deletedAt: integer('deleted_at'),
+  },
+  (t) => [
+    index('idx_images_user_created').on(t.userId, t.createdAt),
+    index('idx_images_md5').on(t.md5),
+    index('idx_images_album').on(t.albumId),
+    index('idx_images_pathname').on(t.pathname),
+  ],
+);
+
+export const tokens = sqliteTable(
+  'tokens',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id').notNull(),
+    name: text('name').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    prefix: text('prefix').notNull().default(''),
+    abilities: text('abilities').notNull().default('*'),
+    expiresAt: integer('expires_at'),
+    lastUsedAt: integer('last_used_at'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_tokens_hash').on(t.tokenHash)],
+);
+
+export const auditLogs = sqliteTable('audit_logs', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  userId: integer('user_id'),
+  action: text('action').notNull(),
+  target: text('target').notNull().default(''),
+  ip: text('ip').notNull().default(''),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const settings = sqliteTable('settings', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+});
+
+export type User = typeof users.$inferSelect;
+export type ImageRow = typeof images.$inferSelect;
+export type Album = typeof albums.$inferSelect;
+export type StorageRow = typeof storages.$inferSelect;
+export type RoleGroup = typeof roleGroups.$inferSelect;
