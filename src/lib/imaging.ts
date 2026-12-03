@@ -51,6 +51,16 @@ export type TransformSpec = {
   fit: 'cover' | 'contain' | 'inside' | 'fill';
   q: number;
   f: 'webp' | 'avif' | 'jpeg' | 'png';
+  /** 高斯模糊，0 表示不处理 */
+  blur?: number;
+  /** 锐化强度，0 表示不处理 */
+  sharpen?: number;
+  /** 旋转角度 */
+  rotate?: 0 | 90 | 180 | 270;
+  /** 去色 */
+  grayscale?: boolean;
+  /** cover 裁剪时的重心 */
+  gravity?: 'center' | 'north' | 'south' | 'east' | 'west' | 'northeast' | 'northwest' | 'southeast' | 'southwest';
 };
 
 export const PRESETS: Record<string, TransformSpec> = {
@@ -73,8 +83,10 @@ export function parseTransform(sp: URLSearchParams): TransformSpec | null {
   const rawH = Number(sp.get('h'));
   const hasSize = (Number.isFinite(rawW) && rawW > 0) || (Number.isFinite(rawH) && rawH > 0);
   const hasFormat = sp.has('f');
+  const hasEffect =
+    sp.has('blur') || sp.has('sharpen') || sp.has('rotate') || sp.has('gray') || sp.has('grayscale');
 
-  if (!hasSize && !hasFormat) return null;
+  if (!hasSize && !hasFormat && !hasEffect) return null;
 
   const fitRaw = sp.get('fit') || 'inside';
   const fit = (['cover', 'contain', 'inside', 'fill'] as const).includes(fitRaw as never)
@@ -86,19 +98,48 @@ export function parseTransform(sp: URLSearchParams): TransformSpec | null {
     ? (fRaw as TransformSpec['f'])
     : 'webp';
 
+  const gravityRaw = (sp.get('gravity') || 'center').toLowerCase();
+  const gravity = (
+    ['center', 'north', 'south', 'east', 'west', 'northeast', 'northwest', 'southeast', 'southwest'] as const
+  ).includes(gravityRaw as never)
+    ? (gravityRaw as TransformSpec['gravity'])
+    : 'center';
+
+  const rotateRaw = Number(sp.get('rotate')) || 0;
+  const rotate = ([0, 90, 180, 270] as const).includes(rotateRaw as never)
+    ? (rotateRaw as TransformSpec['rotate'])
+    : 0;
+
   return {
     w: Number.isFinite(rawW) && rawW > 0 ? clamp(Math.round(rawW), 16, 4096) : undefined,
     h: Number.isFinite(rawH) && rawH > 0 ? clamp(Math.round(rawH), 16, 4096) : undefined,
     fit,
     q: clamp(Number(sp.get('q')) || 82, 40, 100),
     f,
+    blur: sp.has('blur') ? clamp(Number(sp.get('blur')) || 1, 0.3, 50) : undefined,
+    sharpen: sp.has('sharpen') ? clamp(Number(sp.get('sharpen')) || 1, 0.5, 10) : undefined,
+    rotate,
+    grayscale: sp.get('gray') === '1' || sp.get('grayscale') === '1',
+    gravity,
   };
 }
 
 export function specKey(spec: TransformSpec) {
   return crypto
     .createHash('sha1')
-    .update(`${spec.w ?? ''}x${spec.h ?? ''}-${spec.fit}-q${spec.q}-${spec.f}`)
+    .update(
+      [
+        `${spec.w ?? ''}x${spec.h ?? ''}`,
+        spec.fit,
+        `q${spec.q}`,
+        spec.f,
+        spec.blur ?? '',
+        spec.sharpen ?? '',
+        spec.rotate ?? 0,
+        spec.grayscale ? 'gray' : '',
+        spec.gravity ?? '',
+      ].join('|'),
+    )
     .digest('hex')
     .slice(0, 16);
 }
@@ -120,12 +161,17 @@ export async function renderVariant(image: ImageRow, original: Buffer, spec: Tra
   }
 
   let pipeline = sharp(original, { limitInputPixels: MAX_PIXELS }).rotate();
+  if (spec.rotate) pipeline = pipeline.rotate(spec.rotate);
   pipeline = pipeline.resize({
     width: spec.w,
     height: spec.h,
     fit: spec.fit,
+    position: spec.gravity ?? 'center',
     withoutEnlargement: true,
   });
+  if (spec.blur) pipeline = pipeline.blur(spec.blur);
+  if (spec.sharpen) pipeline = pipeline.sharpen({ sigma: spec.sharpen });
+  if (spec.grayscale) pipeline = pipeline.grayscale();
 
   const buffer = await pipeline
     .toFormat(spec.f, { quality: spec.q, effort: spec.f === 'avif' ? 3 : 4 })

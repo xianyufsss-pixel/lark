@@ -4,8 +4,9 @@ import { useEffect, useState } from 'react';
 import { useWorkspace } from '@/components/Workspace';
 import { toast } from '@/lib/toast';
 import { formatBytes, formatDate, cn } from '@/lib/utils';
+import { SharesPanel } from '@/components/SharesPanel';
 
-type Tab = 'account' | 'tokens' | 'storages';
+type Tab = 'account' | 'tokens' | 'shares' | 'storages';
 
 type TokenRow = {
   id: number;
@@ -32,13 +33,14 @@ export function SettingsView({ isAdmin }: { isAdmin: boolean }) {
   const tabs: { key: Tab; label: string }[] = [
     { key: 'account', label: '账户' },
     { key: 'tokens', label: 'API 令牌' },
-    { key: 'storages', label: '存储策略' },
+    { key: 'shares', label: '分享链接' },
+    ...(isAdmin ? [{ key: 'storages' as Tab, label: '存储策略' }] : []),
   ];
 
   return (
     <div className="mx-auto max-w-[880px] px-5 py-6 lg:px-10 lg:py-9">
       <h1 className="text-[24px] font-semibold tracking-tight">设置</h1>
-      <p className="mt-1 text-[13px] text-muted">管理账号信息、接口令牌与图片存储位置。</p>
+      <p className="mt-1 text-[13px] text-muted">管理账号信息、接口令牌、分享链接与图片存储位置。</p>
 
       <div className="mt-7 flex gap-1 border-b border-line">
         {tabs.map((t) => (
@@ -59,6 +61,7 @@ export function SettingsView({ isAdmin }: { isAdmin: boolean }) {
       <div className="mt-6">
         {tab === 'account' && <AccountPanel />}
         {tab === 'tokens' && <TokenPanel />}
+        {tab === 'shares' && <SharesPanel />}
         {tab === 'storages' && <StoragePanel isAdmin={isAdmin} />}
       </div>
     </div>

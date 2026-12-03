@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useWorkspace } from './Workspace';
 import { toast } from '@/lib/toast';
 import { formatBytes, formatDate, cn } from '@/lib/utils';
+import { ShareDialog } from './ShareDialog';
 import type { ApiImage } from '@/lib/types';
 
 type Format = 'url' | 'markdown' | 'html' | 'bbcode';
@@ -28,6 +29,7 @@ export function ImageDrawer({
   const [format, setFormat] = useState<Format>('url');
   const [filename, setFilename] = useState('');
   const [saving, setSaving] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
 
   useEffect(() => {
     if (image) {
@@ -234,13 +236,29 @@ export function ImageDrawer({
 
         <div className="flex items-center gap-2 border-t border-line px-5 py-3.5">
           <a href={image.public_url} download className="btn-outline flex-1">
-            下载原图
+            下载
           </a>
+          <button onClick={() => setShareOpen(true)} className="btn-outline flex-1">
+            <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.5">
+              <circle cx="12" cy="3.5" r="1.8" />
+              <circle cx="4" cy="8" r="1.8" />
+              <circle cx="12" cy="12.5" r="1.8" />
+              <path d="M5.6 7.1l4.8-2.7M5.6 8.9l4.8 2.7" strokeLinecap="round" />
+            </svg>
+            分享
+          </button>
           <button onClick={remove} className="btn flex-1 border border-danger/25 bg-danger-soft text-danger hover:bg-danger/10">
             移入回收站
           </button>
         </div>
       </aside>
+
+      <ShareDialog
+        open={shareOpen}
+        imageId={image.id}
+        filename={image.filename}
+        onClose={() => setShareOpen(false)}
+      />
     </div>
   );
 }

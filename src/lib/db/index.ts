@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS role_groups (
   max_file_size INTEGER NOT NULL DEFAULT 0,
   allowed_ext TEXT NOT NULL DEFAULT 'jpg,jpeg,png,gif,webp,avif',
   rate_per_min INTEGER NOT NULL DEFAULT 0,
+  rate_per_day INTEGER NOT NULL DEFAULT 0,
+  allow_guest INTEGER NOT NULL DEFAULT 0,
   permissions TEXT NOT NULL DEFAULT '{}',
   created_at INTEGER NOT NULL
 );
@@ -27,6 +29,7 @@ CREATE TABLE IF NOT EXISTS users (
   capacity_used INTEGER NOT NULL DEFAULT 0,
   is_admin INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'active',
+  last_login_at INTEGER,
   created_at INTEGER NOT NULL
 );
 
@@ -103,6 +106,23 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   created_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS shares (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  token TEXT NOT NULL UNIQUE,
+  user_id INTEGER NOT NULL,
+  image_id INTEGER,
+  album_id INTEGER,
+  password TEXT NOT NULL DEFAULT '',
+  expires_at INTEGER,
+  max_views INTEGER NOT NULL DEFAULT 0,
+  views INTEGER NOT NULL DEFAULT 0,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_shares_user ON shares(user_id);
+CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at);
+
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -118,9 +138,25 @@ function createDb() {
   sqlite.pragma('foreign_keys = ON');
   sqlite.exec(DDL);
 
+  migrate(sqlite);
   bootstrap(sqlite);
 
   return { sqlite, db: drizzle(sqlite, { schema }) };
+}
+
+/** 旧版本数据库的增量迁移：只补列，不动已有数据 */
+function migrate(sqlite: Database.Database) {
+  const hasColumn = (table: string, column: string) => {
+    const rows = sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    return rows.some((r) => r.name === column);
+  };
+  const addColumn = (table: string, column: string, ddl: string) => {
+    if (!hasColumn(table, column)) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+  };
+
+  addColumn('role_groups', 'rate_per_day', 'rate_per_day INTEGER NOT NULL DEFAULT 0');
+  addColumn('role_groups', 'allow_guest', 'allow_guest INTEGER NOT NULL DEFAULT 0');
+  addColumn('users', 'last_login_at', 'last_login_at INTEGER');
 }
 
 /** 首次启动时准备默认角色组、存储与管理员账号 */

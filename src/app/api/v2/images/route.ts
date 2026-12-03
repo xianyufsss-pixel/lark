@@ -3,7 +3,7 @@ import { and, desc, eq, inArray, isNull, isNotNull, like, sql } from 'drizzle-or
 import { db } from '@/lib/db';
 import { images, storages, users } from '@/lib/db/schema';
 import { getAuthFromRequest } from '@/lib/auth';
-import { getDriver } from '@/lib/drivers';
+import { releaseFiles } from '@/lib/maintenance';
 import { apiError, apiOk, paginate, requestOrigin } from '@/lib/utils';
 import { serializeImage } from '@/lib/serialize';
 
@@ -85,19 +85,9 @@ export async function DELETE(req: NextRequest) {
   }
 
   if (body.force) {
-    const storageIds = [...new Set(rows.map((r) => r.storageId))];
-    const storageRows = await db.select().from(storages).where(inArray(storages.id, storageIds));
-    const map = new Map(storageRows.map((s) => [s.id, s]));
-    for (const row of rows) {
-      const storage = map.get(row.storageId);
-      if (!storage) continue;
-      try {
-        await getDriver(storage).delete(row.pathname);
-      } catch (err) {
-        console.error('[purge] 删除文件失败', row.pathname, err);
-      }
-    }
-    await db.delete(images).where(inArray(images.id, rows.map((r) => r.id)));
+    const deletingIds = rows.map((r) => r.id);
+    await releaseFiles(rows, deletingIds);
+    await db.delete(images).where(inArray(images.id, deletingIds));
     return apiOk({ purged: rows.length });
   }
 

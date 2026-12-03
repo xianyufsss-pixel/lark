@@ -3,7 +3,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { images, storages, users } from '@/lib/db/schema';
 import { getAuthFromRequest } from '@/lib/auth';
-import { getDriver } from '@/lib/drivers';
+import { releaseFiles } from '@/lib/maintenance';
 import { apiError, apiOk, requestOrigin } from '@/lib/utils';
 import { serializeImage } from '@/lib/serialize';
 
@@ -67,14 +67,7 @@ export async function DELETE(req: NextRequest, ctx: Ctx) {
     return apiOk({ id: img.id, trashed: true });
   }
 
-  const [storage] = await db.select().from(storages).where(eq(storages.id, img.storageId)).limit(1);
-  if (storage) {
-    try {
-      await getDriver(storage).delete(img.pathname);
-    } catch (err) {
-      console.error('[delete] 存储删除失败', err);
-    }
-  }
+  await releaseFiles([img], [img.id]);
   await db.delete(images).where(eq(images.id, img.id));
   return apiOk({ id: img.id, purged: true });
 }

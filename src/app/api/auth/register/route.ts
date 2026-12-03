@@ -6,9 +6,14 @@ import { createSessionCookie } from '@/lib/auth';
 import { hashPassword } from '@/lib/crypto';
 import { apiError, apiOk } from '@/lib/utils';
 
+import { getSiteConfig } from '@/lib/settings';
+
 export const runtime = 'nodejs';
 
 export async function POST(req: NextRequest) {
+  const site = await getSiteConfig();
+  if (!site.allowRegister) return apiError('本站未开放注册，请联系管理员开通账号', 403);
+
   const body = (await req.json().catch(() => ({}))) as {
     email?: string;
     password?: string;
@@ -28,7 +33,7 @@ export async function POST(req: NextRequest) {
   const [defaultGroup] = await db
     .select()
     .from(roleGroups)
-    .where(eq(roleGroups.isDefault, 1))
+    .where(eq(roleGroups.id, site.defaultRoleGroupId))
     .limit(1);
 
   const [created] = await db

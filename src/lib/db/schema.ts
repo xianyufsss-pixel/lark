@@ -12,6 +12,10 @@ export const roleGroups = sqliteTable('role_groups', {
   allowedExt: text('allowed_ext').notNull().default('jpg,jpeg,png,gif,webp,avif'),
   /** 每分钟上传次数，0 表示不限 */
   ratePerMin: integer('rate_per_min').notNull().default(0),
+  /** 每日上传次数，0 表示不限 */
+  ratePerDay: integer('rate_per_day').notNull().default(0),
+  /** 是否允许未登录上传 */
+  allowGuest: integer('allow_guest').notNull().default(0),
   permissions: text('permissions').notNull().default('{}'),
   createdAt: integer('created_at').notNull(),
 });
@@ -25,6 +29,7 @@ export const users = sqliteTable('users', {
   capacityUsed: integer('capacity_used').notNull().default(0),
   isAdmin: integer('is_admin').notNull().default(0),
   status: text('status').notNull().default('active'),
+  lastLoginAt: integer('last_login_at'),
   createdAt: integer('created_at').notNull(),
 });
 
@@ -105,6 +110,28 @@ export const tokens = sqliteTable(
   (t) => [uniqueIndex('uq_tokens_hash').on(t.tokenHash)],
 );
 
+/**
+ * 分享：图片或整本相册的对外链接。
+ * password 存哈希；expiresAt 为空表示永久；maxViews 为 0 表示不限次数。
+ */
+export const shares = sqliteTable(
+  'shares',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    token: text('token').notNull(),
+    userId: integer('user_id').notNull(),
+    imageId: integer('image_id'),
+    albumId: integer('album_id'),
+    password: text('password').notNull().default(''),
+    expiresAt: integer('expires_at'),
+    maxViews: integer('max_views').notNull().default(0),
+    views: integer('views').notNull().default(0),
+    enabled: integer('enabled').notNull().default(1),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_shares_token').on(t.token), index('idx_shares_user').on(t.userId)],
+);
+
 export const auditLogs = sqliteTable('audit_logs', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   userId: integer('user_id'),
@@ -124,3 +151,4 @@ export type ImageRow = typeof images.$inferSelect;
 export type Album = typeof albums.$inferSelect;
 export type StorageRow = typeof storages.$inferSelect;
 export type RoleGroup = typeof roleGroups.$inferSelect;
+export type Share = typeof shares.$inferSelect;

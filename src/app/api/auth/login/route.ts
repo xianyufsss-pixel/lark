@@ -21,6 +21,8 @@ export async function POST(req: NextRequest) {
   }
   if (user.status !== 'active') return apiError('账号已被停用', 403);
 
+  db.update(users).set({ lastLoginAt: Date.now() }).where(eq(users.id, user.id)).run();
+
   const res = apiOk({
     id: user.id,
     email: user.email,

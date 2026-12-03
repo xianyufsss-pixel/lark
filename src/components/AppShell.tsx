@@ -44,9 +44,11 @@ const NAV: NavItem[] = [
 
 export function AppShell({
   user,
+  siteName,
   children,
 }: {
   user: { id: number; name: string; email: string; isAdmin: boolean };
+  siteName: string;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -94,13 +96,29 @@ export function AppShell({
 
   const nav = NAV.filter((n) => !n.adminOnly || user.isAdmin);
 
+  async function shareAlbum(albumId: number, name: string) {
+    const res = await fetch('/api/v2/shares', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ album_id: albumId }),
+    });
+    const json = await res.json();
+    if (json.status !== 'success') return toast(json.message || '创建分享失败', 'error');
+    try {
+      await navigator.clipboard.writeText(json.data.url);
+      toast(`「${name}」的分享链接已复制`);
+    } catch {
+      toast(`分享地址：${json.data.url}`);
+    }
+  }
+
   return (
     <div className="min-h-dvh">
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-[236px] flex-col border-r border-line bg-[#faf9f6] lg:flex">
         <div className="flex items-center gap-2.5 px-5 py-5">
           <Logo className="h-8 w-8" />
           <div className="leading-tight">
-            <div className="text-[14px] font-semibold tracking-tight">云雀 Lark</div>
+            <div className="max-w-[150px] truncate text-[14px] font-semibold tracking-tight">{siteName}</div>
             <div className="text-[10.5px] text-muted">Image Host</div>
           </div>
         </div>
@@ -165,18 +183,50 @@ export function AppShell({
             </p>
           )}
           {albums.map((a) => (
-            <Link
+            <div
               key={a.id}
-              href={`/dashboard?album=${a.id}`}
-              className="group flex items-center justify-between rounded-lg px-3 py-1.5 text-[12.5px] text-ink-soft transition hover:bg-black/[0.04] hover:text-ink"
+              className="group flex items-center rounded-lg pr-1.5 transition hover:bg-black/[0.04]"
             >
-              <span className="flex min-w-0 items-center gap-2">
-                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#c9c6bd] group-hover:bg-accent" />
-                <span className="truncate">{a.name}</span>
-              </span>
-              <span className="shrink-0 text-[10.5px] tabular-nums text-muted">{a.image_count}</span>
-            </Link>
+              <Link
+                href={`/dashboard?album=${a.id}`}
+                className="flex min-w-0 flex-1 items-center justify-between py-1.5 pl-3 text-[12.5px] text-ink-soft transition group-hover:text-ink"
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#c9c6bd] group-hover:bg-accent" />
+                  <span className="truncate">{a.name}</span>
+                </span>
+                <span className="shrink-0 text-[10.5px] tabular-nums text-muted">{a.image_count}</span>
+              </Link>
+              <button
+                onClick={(e) => {
+                  e.preventDefault();
+                  void shareAlbum(a.id, a.name);
+                }}
+                title="复制相册分享链接"
+                className="ml-1 shrink-0 rounded-md p-1 text-muted opacity-0 transition hover:bg-black/5 hover:text-ink group-hover:opacity-100"
+              >
+                <svg viewBox="0 0 16 16" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="1.5">
+                  <circle cx="12" cy="3.5" r="1.8" />
+                  <circle cx="4" cy="8" r="1.8" />
+                  <circle cx="12" cy="12.5" r="1.8" />
+                  <path d="M5.6 7.1l4.8-2.7M5.6 8.9l4.8 2.7" strokeLinecap="round" />
+                </svg>
+              </button>
+            </div>
           ))}
+        </div>
+
+        <div className="px-3 pb-1">
+          <Link
+            href="/docs"
+            className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-[12px] text-muted transition hover:bg-black/[0.04] hover:text-ink"
+          >
+            <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.5">
+              <path d="M5 3.5h7l3 3v10H5v-13Z" strokeLinejoin="round" />
+              <path d="M7.5 8h5M7.5 11h5M7.5 14h3" strokeLinecap="round" />
+            </svg>
+            接口文档
+          </Link>
         </div>
 
         <div className="border-t border-line px-4 py-4">
@@ -219,7 +269,7 @@ export function AppShell({
       <header className="sticky top-0 z-40 flex items-center justify-between border-b border-line bg-canvas/90 px-4 py-3 backdrop-blur lg:hidden">
         <Link href="/dashboard" className="flex items-center gap-2">
           <Logo className="h-7 w-7" />
-          <span className="text-[13px] font-semibold">云雀 Lark</span>
+          <span className="max-w-[160px] truncate text-[13px] font-semibold">{siteName}</span>
         </Link>
         <nav className="flex items-center gap-1 text-[12px]">
           <Link href="/dashboard" className="rounded-lg px-2.5 py-1.5 text-ink-soft hover:bg-black/5">

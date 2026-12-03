@@ -7,5 +7,5 @@ export const dynamic = 'force-dynamic';
 export default async function AdminPage() {
   const user = await getSessionUser();
   if (!user?.isAdmin) redirect('/dashboard');
-  return <AdminView />;
+  return <AdminView currentUserId={user.id} />;
 }

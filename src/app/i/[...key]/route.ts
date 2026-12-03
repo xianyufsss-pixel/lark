@@ -5,6 +5,8 @@ import { images, storages } from '@/lib/db/schema';
 import { getAuthFromRequest } from '@/lib/auth';
 import { getDriver } from '@/lib/drivers';
 import { cacheControlFor, parseTransform, renderVariant } from '@/lib/imaging';
+import { getSiteConfig } from '@/lib/settings';
+import { hostOf, refererAllowed, verifySignature } from '@/lib/signing';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -39,6 +41,18 @@ async function handle(req: NextRequest, ctx: Ctx, headOnly: boolean) {
     if (!auth || (auth.user.id !== image.userId && !auth.user.isAdmin)) {
       return new Response('Unauthorized', { status: 401 });
     }
+  } else {
+    // 防盗链：签名地址优先，其次看 Referer 白名单
+    const site = await getSiteConfig();
+    if (site.antiHotlink.enabled) {
+      const signed = verifySignature(image.pathname, req.nextUrl.searchParams);
+      if (!signed && !refererAllowed(req.headers.get('referer'), site.antiHotlink, hostOf(req))) {
+        return new Response('Hotlink denied', {
+          status: 403,
+          headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+        });
+      }
+    }
   }
 
   const etag = `"${image.md5}"`;
@@ -58,6 +72,14 @@ async function handle(req: NextRequest, ctx: Ctx, headOnly: boolean) {
 
   const [storage] = await db.select().from(storages).where(eq(storages.id, image.storageId)).limit(1);
   if (!storage) return new Response('Storage missing', { status: 500 });
+
+  // 生产环境交给 Nginx 直发文件，Node 进程不参与搬运
+  if (!spec && storage.driver === 'local' && process.env.LARK_X_ACCEL === '1') {
+    headers.set('X-Accel-Redirect', `/__storage/${image.pathname}`);
+    headers.set('Content-Type', image.mimetype);
+    headers.set('Content-Length', String(image.size));
+    return new Response(null, { status: 200, headers });
+  }
 
   try {
     const driver = getDriver(storage);

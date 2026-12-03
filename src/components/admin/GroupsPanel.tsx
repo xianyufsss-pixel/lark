@@ -1,0 +1,290 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { toast } from '@/lib/toast';
+import { formatBytes } from '@/lib/utils';
+import { Field, Modal, Section, Toggle, EmptyHint } from './ui';
+
+type Group = {
+  id: number;
+  name: string;
+  is_default: boolean;
+  max_capacity: number;
+  max_file_size: number;
+  allowed_ext: string;
+  rate_per_min: number;
+  rate_per_day: number;
+  allow_guest: boolean;
+  user_count: number;
+  storage_ids: number[];
+};
+
+type StorageBrief = { id: number; name: string; driver: string; enabled: boolean };
+
+const MB = 1024 * 1024;
+
+const BLANK: Group = {
+  id: 0,
+  name: '',
+  is_default: false,
+  max_capacity: 2 * 1024 * MB,
+  max_file_size: 10 * MB,
+  allowed_ext: 'jpg,jpeg,png,gif,webp,avif',
+  rate_per_min: 60,
+  rate_per_day: 0,
+  allow_guest: false,
+  user_count: 0,
+  storage_ids: [],
+};
+
+export function GroupsPanel() {
+  const [groups, setGroups] = useState<Group[]>([]);
+  const [storages, setStorages] = useState<StorageBrief[]>([]);
+  const [editing, setEditing] = useState<Group | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  async function load() {
+    const [gRes, sRes] = await Promise.all([
+      fetch('/api/v2/admin/groups', { cache: 'no-store' }).then((r) => r.json()),
+      fetch('/api/v2/admin/storages', { cache: 'no-store' }).then((r) => r.json()),
+    ]);
+    if (gRes.status === 'success') setGroups(gRes.data);
+    else toast(gRes.message || '加载角色组失败', 'error');
+    if (sRes.status === 'success') setStorages(sRes.data);
+    setLoading(false);
+  }
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  async function save() {
+    if (!editing) return;
+    if (!editing.name.trim()) return toast('请填写名称', 'error');
+    setBusy(true);
+    try {
+      const payload = {
+        ...editing,
+        id: editing.id || undefined,
+        max_capacity: Math.round(editing.max_capacity),
+        max_file_size: Math.round(editing.max_file_size),
+      };
+      const res = await fetch('/api/v2/admin/groups', {
+        method: editing.id ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (json.status !== 'success') return toast(json.message || '保存失败', 'error');
+      toast('已保存');
+      setEditing(null);
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(group: Group) {
+    if (!confirm(`删除角色组「${group.name}」？`)) return;
+    const res = await fetch(`/api/v2/admin/groups?id=${group.id}`, { method: 'DELETE' });
+    const json = await res.json();
+    if (json.status !== 'success') return toast(json.message || '删除失败', 'error');
+    toast('已删除');
+    await load();
+  }
+
+  const set = (patch: Partial<Group>) => setEditing((prev) => (prev ? { ...prev, ...patch } : prev));
+
+  return (
+    <div className="space-y-4">
+      <Section
+        title="角色组"
+        description="角色组决定容量、单文件上限、上传频率、可用格式与可用存储。新用户注册后归入默认角色组。"
+        action={
+          <button onClick={() => setEditing({ ...BLANK })} className="btn-primary shrink-0">
+            新建角色组
+          </button>
+        }
+      >
+        {loading ? (
+          <div className="space-y-2">
+            <div className="skeleton h-16 rounded-xl" />
+            <div className="skeleton h-16 rounded-xl" />
+          </div>
+        ) : groups.length === 0 ? (
+          <EmptyHint>还没有角色组。</EmptyHint>
+        ) : (
+          <div className="space-y-2.5">
+            {groups.map((g) => (
+              <div key={g.id} className="rounded-xl border border-line-soft bg-[#fbfaf8] p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[13px] font-medium">{g.name}</span>
+                      {g.is_default && (
+                        <span className="rounded bg-accent-soft px-1.5 py-0.5 text-[9.5px] font-medium text-accent">
+                          默认
+                        </span>
+                      )}
+                      <span className="text-[10.5px] text-muted">{g.user_count} 位用户</span>
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted">
+                      <span>容量 {g.max_capacity ? formatBytes(g.max_capacity) : '不限'}</span>
+                      <span>单文件 {g.max_file_size ? formatBytes(g.max_file_size) : '不限'}</span>
+                      <span>频率 {g.rate_per_min ? `${g.rate_per_min}/分` : '不限'}</span>
+                      <span>每日 {g.rate_per_day ? `${g.rate_per_day} 张` : '不限'}</span>
+                      <span>格式 {g.allowed_ext}</span>
+                      <span>
+                        存储{' '}
+                        {g.storage_ids.length === 0
+                          ? '全部'
+                          : g.storage_ids
+                              .map((id) => storages.find((s) => s.id === id)?.name || `#${id}`)
+                              .join('、')}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 gap-1">
+                    <button onClick={() => setEditing({ ...g })} className="btn-outline px-3 py-1.5 text-[11.5px]">
+                      编辑
+                    </button>
+                    {!g.is_default && (
+                      <button
+                        onClick={() => void remove(g)}
+                        className="btn-ghost px-2.5 py-1.5 text-[11.5px] text-danger hover:bg-danger/5"
+                      >
+                        删除
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Section>
+
+      <Modal
+        open={!!editing}
+        title={editing?.id ? '编辑角色组' : '新建角色组'}
+        onClose={() => setEditing(null)}
+        onConfirm={save}
+        busy={busy}
+        wide
+      >
+        {editing && (
+          <div className="space-y-4">
+            <Field label="名称">
+              <input
+                value={editing.name}
+                onChange={(e) => set({ name: e.target.value })}
+                className="input"
+                placeholder="例如：访客、团队成员、VIP"
+              />
+            </Field>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="容量上限" hint="0 表示不限">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min={0}
+                    value={Math.round(editing.max_capacity / MB)}
+                    onChange={(e) => set({ max_capacity: Math.max(0, Number(e.target.value) || 0) * MB })}
+                    className="input"
+                  />
+                  <span className="text-[11.5px] text-muted">MB</span>
+                </div>
+              </Field>
+              <Field label="单文件上限" hint="0 表示不限">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min={0}
+                    value={Math.round(editing.max_file_size / MB)}
+                    onChange={(e) => set({ max_file_size: Math.max(0, Number(e.target.value) || 0) * MB })}
+                    className="input"
+                  />
+                  <span className="text-[11.5px] text-muted">MB</span>
+                </div>
+              </Field>
+              <Field label="每分钟上传次数" hint="0 表示不限">
+                <input
+                  type="number"
+                  min={0}
+                  value={editing.rate_per_min}
+                  onChange={(e) => set({ rate_per_min: Math.max(0, Number(e.target.value) || 0) })}
+                  className="input"
+                />
+              </Field>
+              <Field label="每日上传次数" hint="0 表示不限">
+                <input
+                  type="number"
+                  min={0}
+                  value={editing.rate_per_day}
+                  onChange={(e) => set({ rate_per_day: Math.max(0, Number(e.target.value) || 0) })}
+                  className="input"
+                />
+              </Field>
+            </div>
+
+            <Field label="允许的图片格式" hint="逗号分隔，例如 jpg,png,webp,gif,avif">
+              <input
+                value={editing.allowed_ext}
+                onChange={(e) => set({ allowed_ext: e.target.value })}
+                className="input font-mono text-[12px]"
+              />
+            </Field>
+
+            <div>
+              <span className="mb-1.5 block text-[11.5px] font-medium text-ink-soft">可用存储</span>
+              <div className="grid gap-1.5 sm:grid-cols-2">
+                {storages.map((s) => {
+                  const checked = editing.storage_ids.includes(s.id);
+                  return (
+                    <label
+                      key={s.id}
+                      className="flex cursor-pointer items-center gap-2 rounded-lg border border-line-soft px-3 py-2 text-[12px]"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) =>
+                          set({
+                            storage_ids: e.target.checked
+                              ? [...editing.storage_ids, s.id]
+                              : editing.storage_ids.filter((id) => id !== s.id),
+                          })
+                        }
+                        className="h-3.5 w-3.5 accent-[#5b54ff]"
+                      />
+                      <span className="truncate">{s.name}</span>
+                      <span className="ml-auto text-[10px] text-muted">{s.driver}</span>
+                    </label>
+                  );
+                })}
+              </div>
+              <p className="mt-1.5 text-[10.5px] text-muted">不勾选任何存储时，该角色组可使用全部启用的存储。</p>
+            </div>
+
+            <div className="border-t border-line-soft pt-2">
+              <Toggle
+                checked={editing.is_default}
+                onChange={(v) => set({ is_default: v })}
+                label="设为默认角色组"
+                description="新注册用户将自动归入该组"
+              />
+              <Toggle
+                checked={editing.allow_guest}
+                onChange={(v) => set({ allow_guest: v })}
+                label="允许游客上传"
+                description="预留开关：开启后该组策略适用于未登录访客（需配合站点设置）"
+              />
+            </div>
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}

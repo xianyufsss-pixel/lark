@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import path from 'node:path';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, gte, isNull, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { auditLogs, images, users } from '@/lib/db/schema';
 import { getAuthFromRequest } from '@/lib/auth';
@@ -11,6 +11,8 @@ import { hashBuffer } from '@/lib/crypto';
 import { hit } from '@/lib/limits';
 import { buildPathname, sanitizePathname, apiOk, apiError, requestOrigin } from '@/lib/utils';
 import { serializeImage } from '@/lib/serialize';
+import { getSiteConfig } from '@/lib/settings';
+import { applyWatermark } from '@/lib/watermark';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -21,16 +23,33 @@ function cleanFilename(name: string) {
   return base.slice(0, 180) || 'image';
 }
 
+function startOfToday() {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
 export async function POST(req: NextRequest) {
   const auth = await getAuthFromRequest(req);
   if (!auth) return apiError('未授权：请在请求头携带 Bearer 令牌', 401);
   const user = auth.user;
 
   const group = await getRoleGroup(user.roleGroupId);
+  const site = await getSiteConfig();
 
   const rate = hit(`upload:${user.id}`, group?.ratePerMin ?? 60);
   if (!rate.ok) {
-    return apiError(`上传过于频繁，请 ${rate.retryAfter} 秒后重试`, 200);
+    return apiError(`上传过于频繁，请 ${rate.retryAfter} 秒后重试`);
+  }
+
+  if (group?.ratePerDay && group.ratePerDay > 0) {
+    const [today] = await db
+      .select({ c: sql<number>`count(*)` })
+      .from(images)
+      .where(and(eq(images.userId, user.id), gte(images.createdAt, startOfToday())));
+    if (Number(today?.c ?? 0) >= group.ratePerDay) {
+      return apiError(`已达到今日上传上限（${group.ratePerDay} 张），请明天再来`);
+    }
   }
 
   let form: FormData;
@@ -59,25 +78,30 @@ export async function POST(req: NextRequest) {
     return apiError(`不允许的文件类型：${extInput}`);
   }
 
-  const buffer = Buffer.from(await file.arrayBuffer());
-  const md5 = hashBuffer(buffer, 'md5');
-  const sha1 = hashBuffer(buffer, 'sha1');
+  const original = Buffer.from(await file.arrayBuffer());
+  const md5 = hashBuffer(original, 'md5');
+  const sha1 = hashBuffer(original, 'sha1');
 
-  // 秒传：同一用户同一文件直接复用
-  const [existing] = await db
-    .select()
-    .from(images)
-    .where(and(eq(images.userId, user.id), eq(images.md5, md5), isNull(images.deletedAt)))
-    .limit(1);
+  // 秒传：同一用户同一文件直接复用（加水印时不复用，避免指纹与成品不一致）
+  if (!site.watermark.enabled) {
+    const [existing] = await db
+      .select()
+      .from(images)
+      .where(and(eq(images.userId, user.id), eq(images.md5, md5), isNull(images.deletedAt)))
+      .limit(1);
 
-  if (existing) {
-    const storage = (await resolveStorage(user, existing.storageId)) ?? null;
-    return apiOk({ ...serializeImage(existing, storage, requestOrigin(req)), dedupe: true }, '文件已存在，已直接复用');
+    if (existing) {
+      const storage = (await resolveStorage(user, existing.storageId)) ?? null;
+      return apiOk(
+        { ...serializeImage(existing, storage, requestOrigin(req)), dedupe: true },
+        '文件已存在，已直接复用',
+      );
+    }
   }
 
   let probe;
   try {
-    probe = await probeImage(buffer);
+    probe = await probeImage(original);
   } catch (err) {
     return apiError(err instanceof Error ? err.message : '图片解析失败');
   }
@@ -89,17 +113,33 @@ export async function POST(req: NextRequest) {
   const storage = await resolveStorage(user, requestedStorage);
   if (!storage) return apiError('没有可用的存储策略，请联系管理员');
 
+  const driver = getDriver(storage);
+
+  // 水印：失败自动退回原图，不影响上传
+  let body: Buffer<ArrayBufferLike> = original;
+  let width = probe.width;
+  let height = probe.height;
+  if (site.watermark.enabled) {
+    const marked = await applyWatermark(original, site.watermark, (key) => driver.get(key), probe.format);
+    if (marked) {
+      body = marked.buffer;
+      width = marked.width;
+      height = marked.height;
+    }
+  }
+
   const albumRaw = form.get('album_id');
   const albumId = albumRaw ? Number(albumRaw) || null : null;
   const isPublic = String(form.get('is_public') ?? '1') !== '0';
 
+  // 路径用「实际写入内容」的哈希，避免同原图的不同水印版本互相覆盖
+  const storedHash = body === original ? md5 : hashBuffer(body, 'md5');
   const pathname = sanitizePathname(
-    buildPathname(storage.pathTemplate, { hash: md5, ext, name: md5 }),
+    buildPathname(storage.pathTemplate, { hash: storedHash, ext, name: storedHash }),
   );
 
-  const driver = getDriver(storage);
   try {
-    await driver.put(pathname, buffer, mimetype);
+    await driver.put(pathname, body, mimetype);
   } catch (err) {
     console.error('[upload] 写入存储失败', err);
     return apiError('写入存储失败，请检查存储配置');
@@ -116,9 +156,9 @@ export async function POST(req: NextRequest) {
       pathname,
       mimetype,
       extension: ext,
-      size: buffer.length,
-      width: probe.width,
-      height: probe.height,
+      size: body.length,
+      width,
+      height,
       md5,
       sha1,
       isPublic: isPublic ? 1 : 0,
@@ -128,7 +168,7 @@ export async function POST(req: NextRequest) {
     .returning();
 
   db.update(users)
-    .set({ capacityUsed: sql`${users.capacityUsed} + ${buffer.length}` })
+    .set({ capacityUsed: sql`${users.capacityUsed} + ${body.length}` })
     .where(eq(users.id, user.id))
     .run();
 
