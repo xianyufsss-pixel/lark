@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { roleGroups } from '@/lib/db/schema';
 import { getAuthFromRequest } from '@/lib/auth';
 import { apiError, apiOk } from '@/lib/utils';
+import { logAction } from '@/lib/audit';
 import { prepareGuest } from '@/lib/guest';
 import {
   DEFAULT_WATERMARK,
@@ -105,6 +106,8 @@ export async function PUT(req: NextRequest) {
       console.error('[settings] 初始化游客角色组失败', err);
     }
   }
+
+  logAction({ userId: auth.user.id, action: 'admin.settings', target: Object.keys(patch).join(','), req });
 
   const map = await getAllSettings();
   return apiOk(map);

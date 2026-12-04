@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { auditLogs, images, roleGroups, users } from '@/lib/db/schema';
 import { getAuthFromRequest } from '@/lib/auth';
 import { apiError, apiOk } from '@/lib/utils';
+import { logAction } from '@/lib/audit';
 import { hashPassword } from '@/lib/crypto';
 
 export const runtime = 'nodejs';
@@ -111,6 +112,7 @@ export async function PATCH(req: NextRequest) {
     })
     .run();
 
+  logAction({ userId: operator.id, action: 'admin.user.update', target: `#${body.id}`, req });
   return apiOk({
     id: updated.id,
     role_group_id: updated.roleGroupId,
@@ -146,5 +148,6 @@ export async function DELETE(req: NextRequest) {
     .values({ userId: operator.id, action: 'admin.user.delete', target: `user:${id}`, createdAt: Date.now() })
     .run();
 
+  logAction({ userId: operator.id, action: 'admin.user.delete', target: `#${id}`, req });
   return apiOk({ id });
 }

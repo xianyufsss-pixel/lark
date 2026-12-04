@@ -7,6 +7,8 @@ import { UsersPanel } from './admin/UsersPanel';
 import { GroupsPanel } from './admin/GroupsPanel';
 import { StoragesPanel } from './admin/StoragesPanel';
 import { SettingsPanel } from './admin/SettingsPanel';
+import { LogsPanel } from './admin/LogsPanel';
+import { AdminImagesPanel } from './admin/AdminImagesPanel';
 
 type Stats = {
   totals: {
@@ -28,9 +30,11 @@ type Stats = {
 
 const TABS = [
   { key: 'overview', label: '概览' },
+  { key: 'images', label: '图片' },
   { key: 'users', label: '用户' },
   { key: 'groups', label: '角色组' },
   { key: 'storages', label: '存储' },
+  { key: 'logs', label: '日志' },
   { key: 'settings', label: '系统设置' },
 ] as const;
 
@@ -72,9 +76,11 @@ export function AdminView({ currentUserId }: { currentUserId: number }) {
 
       <div className="mt-6">
         {tab === 'overview' && <Overview />}
+        {tab === 'images' && <AdminImagesPanel />}
         {tab === 'users' && <UsersPanel currentUserId={currentUserId} />}
         {tab === 'groups' && <GroupsPanel />}
         {tab === 'storages' && <StoragesPanel />}
+        {tab === 'logs' && <LogsPanel />}
         {tab === 'settings' && <SettingsPanel />}
       </div>
     </div>

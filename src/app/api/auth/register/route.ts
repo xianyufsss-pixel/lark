@@ -5,6 +5,7 @@ import { roleGroups, users } from '@/lib/db/schema';
 import { createSessionCookie } from '@/lib/auth';
 import { hashPassword } from '@/lib/crypto';
 import { apiError, apiOk } from '@/lib/utils';
+import { logAction } from '@/lib/audit';
 
 import { getSiteConfig } from '@/lib/settings';
 
@@ -49,6 +50,8 @@ export async function POST(req: NextRequest) {
       createdAt: Date.now(),
     })
     .returning();
+
+  logAction({ userId: created.id, action: 'auth.register', target: created.email, req });
 
   const res = apiOk({ id: created.id, email: created.email, name: created.name, is_admin: false });
   res.cookies.set(createSessionCookie(created.id));

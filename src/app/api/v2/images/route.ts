@@ -7,6 +7,7 @@ import { findGuestUser } from '@/lib/guest';
 import { releaseFiles } from '@/lib/maintenance';
 import { apiError, apiOk, paginate, requestOrigin } from '@/lib/utils';
 import { serializeImage } from '@/lib/serialize';
+import { logAction } from '@/lib/audit';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -22,17 +23,24 @@ export async function GET(req: NextRequest) {
   const keyword = sp.get('q')?.trim();
   const trash = sp.get('trash') === '1';
   const owner = sp.get('owner');
+  const scope = sp.get('scope');
+  const userFilter = sp.get('user_id');
 
-  // 管理员可以按「游客上传」维度筛选，便于清理公开上传
-  let ownerId = auth.user.id;
-  if (owner === 'guest') {
+  // 管理员两种越权视图：scope=all 看全站，owner=guest 只看游客上传
+  let ownerId: number | null = auth.user.id;
+  if (scope === 'all') {
+    if (!auth.user.isAdmin) return apiError('仅管理员可查看全部图片', 403);
+    ownerId = null;
+  } else if (owner === 'guest') {
     if (!auth.user.isAdmin) return apiError('仅管理员可查看游客上传', 403);
     const guest = await findGuestUser();
     if (!guest) return apiOk({ data: [], meta: paginate(1, perPage, 0) });
     ownerId = guest.id;
   }
 
-  const conds = [eq(images.userId, ownerId)];
+  const conds = [];
+  if (ownerId !== null) conds.push(eq(images.userId, ownerId));
+  else if (userFilter && Number.isFinite(Number(userFilter))) conds.push(eq(images.userId, Number(userFilter)));
   conds.push(trash ? isNotNull(images.deletedAt) : isNull(images.deletedAt));
   if (albumId) conds.push(eq(images.albumId, Number(albumId)));
   if (keyword) conds.push(like(images.filename, `%${keyword}%`));
@@ -57,8 +65,24 @@ export async function GET(req: NextRequest) {
   const storageMap = new Map(storageRows.map((s) => [s.id, s]));
   const origin = requestOrigin(req);
 
+  // 全站视图补上上传者，便于管理员定位
+  const ownerMap = new Map<number, { id: number; name: string; email: string; is_guest: boolean }>();
+  if (ownerId === null && rows.length > 0) {
+    const ownerIds = [...new Set(rows.map((r) => r.userId))];
+    const ownerRows = await db
+      .select({ id: users.id, name: users.name, email: users.email, isGuest: users.isGuest })
+      .from(users)
+      .where(inArray(users.id, ownerIds));
+    for (const u of ownerRows) {
+      ownerMap.set(u.id, { id: u.id, name: u.name, email: u.email, is_guest: !!u.isGuest });
+    }
+  }
+
   return apiOk({
-    data: rows.map((r) => serializeImage(r, storageMap.get(r.storageId) ?? null, origin)),
+    data: rows.map((r) => ({
+      ...serializeImage(r, storageMap.get(r.storageId) ?? null, origin),
+      owner: ownerMap.get(r.userId) ?? null,
+    })),
     meta: paginate(page, perPage, total),
   });
 }
@@ -76,9 +100,15 @@ export async function DELETE(req: NextRequest) {
   const ids = (body.ids ?? []).map(Number).filter((n) => Number.isFinite(n));
   if (ids.length === 0) return apiError('请提供要操作的图片 id', 422);
 
-  let ownerId = auth.user.id;
-  const owner = new URL(req.url).searchParams.get('owner');
-  if (owner === 'guest') {
+  const sp = new URL(req.url).searchParams;
+  const scope = sp.get('scope');
+  const owner = sp.get('owner');
+
+  let ownerId: number | null = auth.user.id;
+  if (scope === 'all') {
+    if (!auth.user.isAdmin) return apiError('仅管理员可管理全部图片', 403);
+    ownerId = null;
+  } else if (owner === 'guest') {
     if (!auth.user.isAdmin) return apiError('仅管理员可管理游客上传', 403);
     const guest = await findGuestUser();
     if (!guest) return apiError('没有可操作的图片', 404);
@@ -88,19 +118,27 @@ export async function DELETE(req: NextRequest) {
   const rows = await db
     .select()
     .from(images)
-    .where(and(eq(images.userId, ownerId), inArray(images.id, ids)));
+    .where(ownerId === null ? inArray(images.id, ids) : and(eq(images.userId, ownerId), inArray(images.id, ids)));
 
   if (rows.length === 0) return apiError('没有可操作的图片', 404);
 
-  const totalSize = rows.reduce((sum, r) => sum + r.size, 0);
   const now = Date.now();
+
+  /** 按上传者分组调整已用容量（跨用户删除时不能只扣一个人） */
+  const shiftCapacity = (sign: 1 | -1) => {
+    const byUser = new Map<number, number>();
+    for (const r of rows) byUser.set(r.userId, (byUser.get(r.userId) ?? 0) + r.size);
+    for (const [uid, bytes] of byUser) {
+      db.update(users)
+        .set({ capacityUsed: sql`max(0, ${users.capacityUsed} + ${sign * bytes})` })
+        .where(eq(users.id, uid))
+        .run();
+    }
+  };
 
   if (body.restore) {
     await db.update(images).set({ deletedAt: null }).where(inArray(images.id, rows.map((r) => r.id)));
-    db.update(users)
-      .set({ capacityUsed: sql`${users.capacityUsed} + ${totalSize}` })
-      .where(eq(users.id, ownerId))
-      .run();
+    shiftCapacity(1);
     return apiOk({ restored: rows.length });
   }
 
@@ -108,13 +146,22 @@ export async function DELETE(req: NextRequest) {
     const deletingIds = rows.map((r) => r.id);
     await releaseFiles(rows, deletingIds);
     await db.delete(images).where(inArray(images.id, deletingIds));
+    logAction({
+      userId: auth.user.id,
+      action: 'image.purge',
+      target: `${rows.length} 张${ownerId === null ? '（全站）' : ''}`,
+      req,
+    });
     return apiOk({ purged: rows.length });
   }
 
   await db.update(images).set({ deletedAt: now }).where(inArray(images.id, rows.map((r) => r.id)));
-  db.update(users)
-    .set({ capacityUsed: sql`max(0, ${users.capacityUsed} - ${totalSize})` })
-    .where(eq(users.id, ownerId))
-    .run();
+  shiftCapacity(-1);
+  logAction({
+    userId: auth.user.id,
+    action: 'image.delete',
+    target: `${rows.length} 张${ownerId === null ? '（全站）' : ''}`,
+    req,
+  });
   return apiOk({ trashed: rows.length });
 }

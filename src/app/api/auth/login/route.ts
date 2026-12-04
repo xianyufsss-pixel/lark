@@ -5,6 +5,7 @@ import { users } from '@/lib/db/schema';
 import { createSessionCookie } from '@/lib/auth';
 import { verifyPassword } from '@/lib/crypto';
 import { apiError, apiOk } from '@/lib/utils';
+import { logAction } from '@/lib/audit';
 
 export const runtime = 'nodejs';
 
@@ -16,13 +17,17 @@ export async function POST(req: NextRequest) {
   if (!email || !password) return apiError('请输入邮箱和密码', 422);
 
   const [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
-  if (!user || !verifyPassword(password, user.password)) {
+  if (!user || !verifyPassword(password, user.password) || user.isGuest) {
+    logAction({ action: 'auth.login_failed', target: email, req });
     return apiError('邮箱或密码不正确', 401);
   }
-  if (user.status !== 'active') return apiError('账号已被停用', 403);
-  if (user.isGuest) return apiError('邮箱或密码不正确', 401);
+  if (user.status !== 'active') {
+    logAction({ userId: user.id, action: 'auth.login_failed', target: `${email}（已停用）`, req });
+    return apiError('账号已被停用', 403);
+  }
 
   db.update(users).set({ lastLoginAt: Date.now() }).where(eq(users.id, user.id)).run();
+  logAction({ userId: user.id, action: 'auth.login', target: email, req });
 
   const res = apiOk({
     id: user.id,
