@@ -8,6 +8,8 @@
 
 <sub>分享页与后台：`docs/screenshot-share.png`、`docs/screenshot-shares.png`</sub>
 
+![游客上传](docs/screenshot-upload.png)
+
 ## 特性
 
 **上传与存储**
