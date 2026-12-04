@@ -33,6 +33,7 @@ export async function loadAlbums(userId: number) {
       id: albums.id,
       name: albums.name,
       isPublic: albums.isPublic,
+      hasPassword: sql<number>`(case when ${albums.password} != '' then 1 else 0 end)`,
       createdAt: albums.createdAt,
       count: sql<number>`(select count(*) from images i where i.album_id = albums.id and i.deleted_at is null)`,
     })
@@ -44,6 +45,7 @@ export async function loadAlbums(userId: number) {
     id: r.id,
     name: r.name,
     is_public: !!r.isPublic,
+    has_password: Number(r.hasPassword ?? 0) > 0,
     created_at: r.createdAt,
     image_count: Number(r.count ?? 0),
   }));

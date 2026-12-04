@@ -37,6 +37,33 @@ export function allowedExtensions(group: RoleGroup | null): string[] {
     .filter(Boolean);
 }
 
+/** 角色组的细粒度开关，缺省视为全部允许，避免升级后老数据被误锁 */
+export type GroupPermissions = {
+  allow_public: boolean;
+  allow_album_password: boolean;
+  allow_original_download: boolean;
+};
+
+const DEFAULT_PERMISSIONS: GroupPermissions = {
+  allow_public: true,
+  allow_album_password: true,
+  allow_original_download: true,
+};
+
+export function groupPermissions(group: RoleGroup | null): GroupPermissions {
+  if (!group?.permissions) return { ...DEFAULT_PERMISSIONS };
+  try {
+    const parsed = JSON.parse(group.permissions) as Partial<GroupPermissions>;
+    return {
+      allow_public: parsed.allow_public !== false,
+      allow_album_password: parsed.allow_album_password !== false,
+      allow_original_download: parsed.allow_original_download !== false,
+    };
+  } catch {
+    return { ...DEFAULT_PERMISSIONS };
+  }
+}
+
 export async function storageLinkExists(storageId: number, roleGroupId: number) {
   const [row] = await db
     .select()

@@ -4,7 +4,7 @@ import { and, eq, gte, isNull, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { auditLogs, images, users } from '@/lib/db/schema';
 import { getAuthFromRequest } from '@/lib/auth';
-import { getRoleGroup, allowedExtensions, resolveStorage } from '@/lib/roles';
+import { getRoleGroup, allowedExtensions, groupPermissions, resolveStorage } from '@/lib/roles';
 import { getDriver } from '@/lib/drivers';
 import { probeImage, MIME_BY_EXT } from '@/lib/imaging';
 import { hashBuffer } from '@/lib/crypto';
@@ -130,7 +130,8 @@ export async function POST(req: NextRequest) {
 
   const albumRaw = form.get('album_id');
   const albumId = albumRaw ? Number(albumRaw) || null : null;
-  const isPublic = String(form.get('is_public') ?? '1') !== '0';
+  const perms = groupPermissions(group);
+  const isPublic = perms.allow_public ? String(form.get('is_public') ?? '1') !== '0' : false;
 
   // 路径用「实际写入内容」的哈希，避免同原图的不同水印版本互相覆盖
   const storedHash = body === original ? md5 : hashBuffer(body, 'md5');
@@ -164,6 +165,7 @@ export async function POST(req: NextRequest) {
       isPublic: isPublic ? 1 : 0,
       status: 'active',
       createdAt: now,
+      expiresAt: group?.retentionDays ? now + group.retentionDays * 86_400_000 : null,
     })
     .returning();
 

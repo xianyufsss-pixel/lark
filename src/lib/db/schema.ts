@@ -16,6 +16,9 @@ export const roleGroups = sqliteTable('role_groups', {
   ratePerDay: integer('rate_per_day').notNull().default(0),
   /** 是否允许未登录上传 */
   allowGuest: integer('allow_guest').notNull().default(0),
+  /** 图片保留天数，0 表示永久；仅对修改后新上传的图片生效 */
+  retentionDays: integer('retention_days').notNull().default(0),
+  /** 细粒度权限开关，JSON */
   permissions: text('permissions').notNull().default('{}'),
   createdAt: integer('created_at').notNull(),
 });
@@ -84,6 +87,8 @@ export const images = sqliteTable(
     isPublic: integer('is_public').notNull().default(1),
     status: text('status').notNull().default('active'),
     createdAt: integer('created_at').notNull(),
+    /** 到期时间；为空表示永久保存。到期后由清理任务删除 */
+    expiresAt: integer('expires_at'),
     deletedAt: integer('deleted_at'),
   },
   (t) => [

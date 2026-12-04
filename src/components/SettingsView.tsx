@@ -5,8 +5,9 @@ import { useWorkspace } from '@/components/Workspace';
 import { toast } from '@/lib/toast';
 import { formatBytes, formatDate, cn } from '@/lib/utils';
 import { SharesPanel } from '@/components/SharesPanel';
+import { AlbumsPanel } from '@/components/AlbumsPanel';
 
-type Tab = 'account' | 'tokens' | 'shares' | 'storages';
+type Tab = 'account' | 'tokens' | 'albums' | 'shares' | 'storages';
 
 type TokenRow = {
   id: number;
@@ -33,6 +34,7 @@ export function SettingsView({ isAdmin }: { isAdmin: boolean }) {
   const tabs: { key: Tab; label: string }[] = [
     { key: 'account', label: '账户' },
     { key: 'tokens', label: 'API 令牌' },
+    { key: 'albums', label: '相册' },
     { key: 'shares', label: '分享链接' },
     ...(isAdmin ? [{ key: 'storages' as Tab, label: '存储策略' }] : []),
   ];
@@ -61,6 +63,7 @@ export function SettingsView({ isAdmin }: { isAdmin: boolean }) {
       <div className="mt-6">
         {tab === 'account' && <AccountPanel />}
         {tab === 'tokens' && <TokenPanel />}
+        {tab === 'albums' && <AlbumsPanel />}
         {tab === 'shares' && <SharesPanel />}
         {tab === 'storages' && <StoragePanel isAdmin={isAdmin} />}
       </div>

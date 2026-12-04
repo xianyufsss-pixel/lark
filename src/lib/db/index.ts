@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS role_groups (
   rate_per_min INTEGER NOT NULL DEFAULT 0,
   rate_per_day INTEGER NOT NULL DEFAULT 0,
   allow_guest INTEGER NOT NULL DEFAULT 0,
+  retention_days INTEGER NOT NULL DEFAULT 0,
   permissions TEXT NOT NULL DEFAULT '{}',
   created_at INTEGER NOT NULL
 );
@@ -77,6 +78,7 @@ CREATE TABLE IF NOT EXISTS images (
   is_public INTEGER NOT NULL DEFAULT 1,
   status TEXT NOT NULL DEFAULT 'active',
   created_at INTEGER NOT NULL,
+  expires_at INTEGER,
   deleted_at INTEGER
 );
 
@@ -156,7 +158,11 @@ function migrate(sqlite: Database.Database) {
 
   addColumn('role_groups', 'rate_per_day', 'rate_per_day INTEGER NOT NULL DEFAULT 0');
   addColumn('role_groups', 'allow_guest', 'allow_guest INTEGER NOT NULL DEFAULT 0');
+  addColumn('role_groups', 'retention_days', 'retention_days INTEGER NOT NULL DEFAULT 0');
+  addColumn('images', 'expires_at', 'expires_at INTEGER');
   addColumn('users', 'last_login_at', 'last_login_at INTEGER');
+
+  sqlite.exec('CREATE INDEX IF NOT EXISTS idx_images_expires ON images(expires_at)');
 }
 
 /** 首次启动时准备默认角色组、存储与管理员账号 */

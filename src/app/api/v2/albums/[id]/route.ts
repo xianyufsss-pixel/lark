@@ -4,6 +4,8 @@ import { db } from '@/lib/db';
 import { albums, images } from '@/lib/db/schema';
 import { getAuthFromRequest } from '@/lib/auth';
 import { apiError, apiOk } from '@/lib/utils';
+import { getRoleGroup, groupPermissions } from '@/lib/roles';
+import { hashPassword } from '@/lib/crypto';
 
 export const runtime = 'nodejs';
 
@@ -14,10 +16,26 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   if (!auth) return apiError('未授权', 401);
   const { id } = await ctx.params;
 
-  const body = (await req.json().catch(() => ({}))) as { name?: string; is_public?: boolean };
+  const body = (await req.json().catch(() => ({}))) as {
+    name?: string;
+    is_public?: boolean;
+    password?: string | null;
+  };
   const patch: Record<string, unknown> = {};
   if (body.name?.trim()) patch.name = body.name.trim().slice(0, 60);
   if (body.is_public !== undefined) patch.isPublic = body.is_public ? 1 : 0;
+
+  if (body.password !== undefined) {
+    if (body.password) {
+      const perms = groupPermissions(await getRoleGroup(auth.user.roleGroupId));
+      if (!perms.allow_album_password) return apiError('当前角色组不允许设置相册密码', 403);
+      if (body.password.length < 4) return apiError('相册密码至少 4 位', 422);
+      patch.password = hashPassword(body.password);
+    } else {
+      patch.password = '';
+    }
+  }
+
   if (Object.keys(patch).length === 0) return apiError('没有需要更新的字段', 422);
 
   const [updated] = await db
@@ -27,7 +45,12 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
     .returning();
 
   if (!updated) return apiError('相册不存在', 404);
-  return apiOk({ id: updated.id, name: updated.name, is_public: !!updated.isPublic });
+  return apiOk({
+    id: updated.id,
+    name: updated.name,
+    is_public: !!updated.isPublic,
+    has_password: !!updated.password,
+  });
 }
 
 export async function DELETE(req: NextRequest, ctx: Ctx) {

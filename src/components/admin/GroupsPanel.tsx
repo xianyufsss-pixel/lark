@@ -15,6 +15,8 @@ type Group = {
   rate_per_min: number;
   rate_per_day: number;
   allow_guest: boolean;
+  retention_days: number;
+  permissions: { allow_public: boolean; allow_album_password: boolean; allow_original_download: boolean };
   user_count: number;
   storage_ids: number[];
 };
@@ -33,6 +35,8 @@ const BLANK: Group = {
   rate_per_min: 60,
   rate_per_day: 0,
   allow_guest: false,
+  retention_days: 0,
+  permissions: { allow_public: true, allow_album_password: true, allow_original_download: true },
   user_count: 0,
   storage_ids: [],
 };
@@ -227,6 +231,15 @@ export function GroupsPanel() {
                   className="input"
                 />
               </Field>
+              <Field label="图片保留天数" hint="0 表示永久；只对之后新上传的图片生效">
+                <input
+                  type="number"
+                  min={0}
+                  value={editing.retention_days}
+                  onChange={(e) => set({ retention_days: Math.max(0, Number(e.target.value) || 0) })}
+                  className="input"
+                />
+              </Field>
             </div>
 
             <Field label="允许的图片格式" hint="逗号分隔，例如 jpg,png,webp,gif,avif">
@@ -277,9 +290,28 @@ export function GroupsPanel() {
               />
               <Toggle
                 checked={editing.allow_guest}
-                onChange={(v) => set({ allow_guest: v })}
+                onChange={() => undefined}
+                disabled
                 label="允许游客上传"
-                description="预留开关：开启后该组策略适用于未登录访客（需配合站点设置）"
+                description="暂未启用：需要公开上传页配套，现有上传接口均要求登录"
+              />
+              <Toggle
+                checked={editing.permissions.allow_public}
+                onChange={(v) => set({ permissions: { ...editing.permissions, allow_public: v } })}
+                label="允许上传公开图片"
+                description="关闭后，该组用户上传的图片一律为私有，只能自己访问"
+              />
+              <Toggle
+                checked={editing.permissions.allow_album_password}
+                onChange={(v) => set({ permissions: { ...editing.permissions, allow_album_password: v } })}
+                label="允许设置相册密码"
+                description="关闭后，该组用户不能给公开相册加访问密码"
+              />
+              <Toggle
+                checked={editing.permissions.allow_original_download}
+                onChange={(v) => set({ permissions: { ...editing.permissions, allow_original_download: v } })}
+                label="允许下载原图"
+                description="关闭后，该组用户不能打包下载原图，只能查看"
               />
             </div>
           </div>

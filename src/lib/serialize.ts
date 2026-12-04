@@ -24,6 +24,7 @@ export function serializeImage(image: ImageRow, storage: StorageRow | null, orig
     status: image.status,
     album_id: image.albumId,
     created_at: image.createdAt,
+    expires_at: image.expiresAt ?? null,
     public_url: url,
     thumb_url: `${url}?p=thumb`,
     links: {

@@ -56,15 +56,15 @@ export function sanitizePathname(p: string) {
 const PRIVATE_HOST =
   /^(localhost|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|0\.0\.0\.0|\[?::1\]?|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|169\.254\.\d{1,3}\.\d{1,3})(:\d+)?$/i;
 
-export function requestOrigin(req: Request) {
+export function originFromHeaders(headers: Headers) {
   const fixed = (process.env.LARK_PUBLIC_URL || '').replace(/\/+$/, '');
   if (fixed) return fixed;
 
   const candidates = [
-    req.headers.get('x-forwarded-host'),
-    req.headers.get('x-original-host'),
-    req.headers.get('x-forwarded-server'),
-    req.headers.get('host'),
+    headers.get('x-forwarded-host'),
+    headers.get('x-original-host'),
+    headers.get('x-forwarded-server'),
+    headers.get('host'),
   ];
   const host = candidates
     .map((h) => (h ? h.split(',')[0].trim() : ''))
@@ -72,7 +72,7 @@ export function requestOrigin(req: Request) {
 
   if (!host) {
     // 代理连 Host 都改写成内网地址时，退而用浏览器带来的 Referer 还原对外地址
-    const referer = req.headers.get('referer');
+    const referer = headers.get('referer');
     if (referer) {
       try {
         const u = new URL(referer);
@@ -84,17 +84,13 @@ export function requestOrigin(req: Request) {
     return '';
   }
 
-  const protoHeader = (req.headers.get('x-forwarded-proto') || '').split(',')[0].trim();
-  let proto = protoHeader || 'https';
-  if (!protoHeader) {
-    try {
-      const parsed = new URL(req.url);
-      proto = parsed.protocol.replace(':', '');
-    } catch {
-      /* 保持默认 */
-    }
-  }
-  return `${proto}://${host}`;
+  const protoHeader = (headers.get('x-forwarded-proto') || '').split(',')[0].trim();
+  if (protoHeader) return `${protoHeader}://${host}`;
+  return `https://${host}`;
+}
+
+export function requestOrigin(req: Request) {
+  return originFromHeaders(req.headers);
 }
 
 export function apiOk<T>(data: T, message = 'successful') {

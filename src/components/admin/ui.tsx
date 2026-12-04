@@ -27,14 +27,16 @@ export function Toggle({
   onChange,
   label,
   description,
+  disabled,
 }: {
   checked: boolean;
   onChange: (value: boolean) => void;
   label: string;
   description?: string;
+  disabled?: boolean;
 }) {
   return (
-    <div className="flex items-start justify-between gap-4 py-2">
+    <div className={cn('flex items-start justify-between gap-4 py-2', disabled && 'opacity-55')}>
       <div className="min-w-0">
         <div className="text-[12.5px] font-medium">{label}</div>
         {description && <div className="mt-0.5 text-[11px] leading-relaxed text-muted">{description}</div>}
@@ -43,10 +45,12 @@ export function Toggle({
         type="button"
         role="switch"
         aria-checked={checked}
-        onClick={() => onChange(!checked)}
+        disabled={disabled}
+        onClick={() => !disabled && onChange(!checked)}
         className={cn(
           'relative mt-0.5 h-[22px] w-[38px] shrink-0 rounded-full transition',
           checked ? 'bg-accent' : 'bg-[#dcd9d1]',
+          disabled && 'cursor-not-allowed',
         )}
       >
         <span

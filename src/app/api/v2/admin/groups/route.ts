@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { roleGroups, storageRoleGroup, users } from '@/lib/db/schema';
 import { getAuthFromRequest } from '@/lib/auth';
 import { apiError, apiOk } from '@/lib/utils';
+import { groupPermissions } from '@/lib/roles';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -33,6 +34,8 @@ export async function GET(req: NextRequest) {
       rate_per_min: g.ratePerMin,
       rate_per_day: g.ratePerDay,
       allow_guest: !!g.allowGuest,
+      retention_days: g.retentionDays,
+      permissions: groupPermissions(g),
       user_count: countMap.get(g.id) ?? 0,
       storage_ids: links.filter((l) => l.roleGroupId === g.id).map((l) => l.storageId),
     })),
@@ -47,9 +50,21 @@ type GroupBody = {
   rate_per_min?: number;
   rate_per_day?: number;
   allow_guest?: boolean;
+  retention_days?: number;
+  permissions?: { allow_public?: boolean; allow_album_password?: boolean; allow_original_download?: boolean };
   is_default?: boolean;
   storage_ids?: number[];
 };
+
+function serializePermissions(input: GroupBody['permissions']) {
+  const base = { allow_public: true, allow_album_password: true, allow_original_download: true };
+  if (!input) return JSON.stringify(base);
+  return JSON.stringify({
+    allow_public: input.allow_public !== false,
+    allow_album_password: input.allow_album_password !== false,
+    allow_original_download: input.allow_original_download !== false,
+  });
+}
 
 async function replaceStorageLinks(groupId: number, storageIds: number[]) {
   await db.delete(storageRoleGroup).where(eq(storageRoleGroup.roleGroupId, groupId));
@@ -78,7 +93,8 @@ export async function POST(req: NextRequest) {
       ratePerMin: Math.max(0, Number(body.rate_per_min) || 0),
       ratePerDay: Math.max(0, Number(body.rate_per_day) || 0),
       allowGuest: body.allow_guest ? 1 : 0,
-      permissions: '{}',
+      retentionDays: Math.max(0, Number(body.retention_days) || 0),
+      permissions: serializePermissions(body.permissions),
       createdAt: Date.now(),
     })
     .returning();
@@ -107,6 +123,8 @@ export async function PATCH(req: NextRequest) {
   if (body.rate_per_min !== undefined) patch.ratePerMin = Math.max(0, Number(body.rate_per_min) || 0);
   if (body.rate_per_day !== undefined) patch.ratePerDay = Math.max(0, Number(body.rate_per_day) || 0);
   if (body.allow_guest !== undefined) patch.allowGuest = body.allow_guest ? 1 : 0;
+  if (body.retention_days !== undefined) patch.retentionDays = Math.max(0, Number(body.retention_days) || 0);
+  if (body.permissions !== undefined) patch.permissions = serializePermissions(body.permissions);
   if (body.is_default) {
     await db.update(roleGroups).set({ isDefault: 0 }).run();
     patch.isDefault = 1;
