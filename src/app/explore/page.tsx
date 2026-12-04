@@ -3,12 +3,15 @@ import { redirect } from 'next/navigation';
 import { getSessionUser } from '@/lib/auth';
 import { getSiteConfig } from '@/lib/settings';
 import { galleryStats, listPublicPhotos } from '@/lib/gallery';
-import { SiteHeader, SiteFooter } from '@/components/site/SiteHeader';
 import { PhotoGrid } from '@/components/site/PhotoGrid';
+import { SiteFooter } from '@/components/site/SiteHeader';
+import { Logo } from '@/components/Logo';
 
 export const dynamic = 'force-dynamic';
 
 type SearchParams = Promise<{ q?: string; sort?: string }>;
+
+const ICON = 'flex h-8 w-8 items-center justify-center rounded-full text-ink-soft transition hover:bg-black/[0.05]';
 
 export default async function ExplorePage({ searchParams }: { searchParams: SearchParams }) {
   const site = await getSiteConfig();
@@ -24,61 +27,83 @@ export default async function ExplorePage({ searchParams }: { searchParams: Sear
     listPublicPhotos({ page: 1, perPage: 30, q: q || undefined, sort }),
   ]);
 
+  const sortLink = (key: 'new' | 'random') =>
+    `/explore?${new URLSearchParams({ ...(q ? { q } : {}), sort: key }).toString()}`;
+
   return (
-    <div className="min-h-dvh bg-canvas">
-      <SiteHeader siteName={site.siteName} signedIn={!!user} exploreEnabled />
+    <div className="min-h-dvh bg-[#f7f8fa]">
+      <header className="sticky top-0 z-30 border-b border-line/70 bg-white/92 backdrop-blur">
+        <div className="mx-auto flex h-[54px] max-w-[1400px] items-center gap-3 px-4 sm:px-6">
+          <Link href="/" className="flex items-center gap-2">
+            <Logo className="h-6 w-6" />
+            <span className="text-[13px] font-semibold tracking-tight">广场</span>
+          </Link>
+          <span className="hidden text-[11.5px] text-muted sm:inline">
+            {stats.photos.toLocaleString()} 张 · {stats.authors.toLocaleString()} 位创作者
+          </span>
 
-      <main className="mx-auto max-w-[1200px] px-5 py-10">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h1 className="text-[26px] font-semibold tracking-tight">广场</h1>
-            <p className="mt-1.5 text-[12px] text-muted">
-              {stats.photos.toLocaleString()} 张公开图片 · {stats.authors.toLocaleString()} 位创作者
-            </p>
-          </div>
-
-          <div className="flex w-full items-center gap-2 sm:w-auto">
-            <form action="/explore" className="relative flex-1 sm:flex-none">
-              <input type="hidden" name="sort" value={sort} />
-              <svg
-                viewBox="0 0 16 16"
-                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.6"
-              >
-                <circle cx="7.2" cy="7.2" r="4.2" />
-                <path d="M10.4 10.4 13 13" strokeLinecap="round" />
+          <div className="ml-auto flex items-center gap-1">
+            <Link href="/explore" className={ICON} title="刷新">
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.7">
+                <path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
-              <input
-                name="q"
-                defaultValue={q}
-                placeholder="搜索文件名或作者"
-                className="h-9 w-full rounded-xl border border-line bg-surface pl-9 pr-3 text-[12.5px] outline-none transition focus:border-accent/50 focus:ring-4 focus:ring-accent/[0.06] sm:w-[220px]"
-              />
-            </form>
+            </Link>
+            <Link href="/upload" className={ICON} title="上传">
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.7">
+                <path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" strokeLinecap="round" />
+              </svg>
+            </Link>
+            <Link href={user ? '/dashboard' : '/login'} className="btn-primary ml-1 h-8 px-3.5 text-[12px]">
+              {user ? '控制台' : '去登录'}
+            </Link>
+          </div>
+        </div>
+      </header>
 
-            <div className="flex rounded-xl border border-line bg-surface p-0.5">
-              {[
-                ['new', '最新'],
-                ['random', '随机'],
-              ].map(([key, label]) => (
-                <Link
-                  key={key}
-                  href={`/explore?${new URLSearchParams({ ...(q ? { q } : {}), sort: key }).toString()}`}
-                  className={`rounded-[9px] px-2.5 py-1.5 text-[11.5px] transition ${
-                    sort === key ? 'bg-ink text-white' : 'text-muted hover:text-ink'
-                  }`}
-                >
-                  {label}
-                </Link>
-              ))}
-            </div>
+      <main className="mx-auto max-w-[1400px] px-4 pb-16 pt-7 sm:px-6">
+        {/* 居中搜索：与兰空一致 */}
+        <div className="mx-auto mb-8 flex max-w-[720px] items-center gap-2.5">
+          <form action="/explore" className="relative flex-1">
+            <input type="hidden" name="sort" value={sort} />
+            <svg
+              viewBox="0 0 16 16"
+              className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+            >
+              <circle cx="7.2" cy="7.2" r="4.2" />
+              <path d="M10.4 10.4 13 13" strokeLinecap="round" />
+            </svg>
+            <input
+              name="q"
+              defaultValue={q}
+              placeholder="输入关键字回车搜索…"
+              className="h-10 w-full rounded-full border border-line bg-white pl-11 pr-4 text-[13px] outline-none transition placeholder:text-muted/80 focus:border-accent/45 focus:ring-4 focus:ring-accent/[0.06]"
+            />
+          </form>
+
+          <div className="flex shrink-0 rounded-full border border-line bg-white p-0.5">
+            {([
+              ['new', '最新'],
+              ['random', '随机'],
+            ] as const).map(([key, label]) => (
+              <Link
+                key={key}
+                href={sortLink(key)}
+                className={`rounded-full px-3 py-1.5 text-[12px] transition ${
+                  sort === key ? 'bg-ink text-white' : 'text-muted hover:text-ink'
+                }`}
+              >
+                {label}
+              </Link>
+            ))}
           </div>
         </div>
 
         {q && (
-          <div className="mt-5 flex items-center gap-2 text-[12px] text-muted">
+          <div className="mx-auto mb-5 flex max-w-[720px] items-center gap-2 text-[12px] text-muted">
             <span>
               搜索 <span className="font-medium text-ink">「{q}」</span> · {result.total} 个结果
             </span>
@@ -88,9 +113,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Sear
           </div>
         )}
 
-        <div className="mt-6">
-          <PhotoGrid initial={result.items} total={result.total} q={q || undefined} sort={sort} perPage={30} />
-        </div>
+        <PhotoGrid initial={result.items} total={result.total} q={q || undefined} sort={sort} perPage={30} />
       </main>
 
       <SiteFooter siteName={site.siteName} />
