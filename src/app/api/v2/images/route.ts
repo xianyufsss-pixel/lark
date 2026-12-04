@@ -3,6 +3,7 @@ import { and, desc, eq, inArray, isNull, isNotNull, like, sql } from 'drizzle-or
 import { db } from '@/lib/db';
 import { images, storages, users } from '@/lib/db/schema';
 import { getAuthFromRequest } from '@/lib/auth';
+import { findGuestUser } from '@/lib/guest';
 import { releaseFiles } from '@/lib/maintenance';
 import { apiError, apiOk, paginate, requestOrigin } from '@/lib/utils';
 import { serializeImage } from '@/lib/serialize';
@@ -20,8 +21,18 @@ export async function GET(req: NextRequest) {
   const albumId = sp.get('album_id');
   const keyword = sp.get('q')?.trim();
   const trash = sp.get('trash') === '1';
+  const owner = sp.get('owner');
 
-  const conds = [eq(images.userId, auth.user.id)];
+  // 管理员可以按「游客上传」维度筛选，便于清理公开上传
+  let ownerId = auth.user.id;
+  if (owner === 'guest') {
+    if (!auth.user.isAdmin) return apiError('仅管理员可查看游客上传', 403);
+    const guest = await findGuestUser();
+    if (!guest) return apiOk({ data: [], meta: paginate(1, perPage, 0) });
+    ownerId = guest.id;
+  }
+
+  const conds = [eq(images.userId, ownerId)];
   conds.push(trash ? isNotNull(images.deletedAt) : isNull(images.deletedAt));
   if (albumId) conds.push(eq(images.albumId, Number(albumId)));
   if (keyword) conds.push(like(images.filename, `%${keyword}%`));
@@ -65,10 +76,19 @@ export async function DELETE(req: NextRequest) {
   const ids = (body.ids ?? []).map(Number).filter((n) => Number.isFinite(n));
   if (ids.length === 0) return apiError('请提供要操作的图片 id', 422);
 
+  let ownerId = auth.user.id;
+  const owner = new URL(req.url).searchParams.get('owner');
+  if (owner === 'guest') {
+    if (!auth.user.isAdmin) return apiError('仅管理员可管理游客上传', 403);
+    const guest = await findGuestUser();
+    if (!guest) return apiError('没有可操作的图片', 404);
+    ownerId = guest.id;
+  }
+
   const rows = await db
     .select()
     .from(images)
-    .where(and(eq(images.userId, auth.user.id), inArray(images.id, ids)));
+    .where(and(eq(images.userId, ownerId), inArray(images.id, ids)));
 
   if (rows.length === 0) return apiError('没有可操作的图片', 404);
 
@@ -79,7 +99,7 @@ export async function DELETE(req: NextRequest) {
     await db.update(images).set({ deletedAt: null }).where(inArray(images.id, rows.map((r) => r.id)));
     db.update(users)
       .set({ capacityUsed: sql`${users.capacityUsed} + ${totalSize}` })
-      .where(eq(users.id, auth.user.id))
+      .where(eq(users.id, ownerId))
       .run();
     return apiOk({ restored: rows.length });
   }
@@ -94,7 +114,7 @@ export async function DELETE(req: NextRequest) {
   await db.update(images).set({ deletedAt: now }).where(inArray(images.id, rows.map((r) => r.id)));
   db.update(users)
     .set({ capacityUsed: sql`max(0, ${users.capacityUsed} - ${totalSize})` })
-    .where(eq(users.id, auth.user.id))
+    .where(eq(users.id, ownerId))
     .run();
   return apiOk({ trashed: rows.length });
 }

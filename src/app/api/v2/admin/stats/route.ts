@@ -25,7 +25,15 @@ export async function GET(req: NextRequest) {
     .from(images)
     .where(sql`${images.deletedAt} is not null`);
 
-  const [userCount] = await db.select({ c: sql<number>`count(*)` }).from(users);
+  const [userCount] = await db
+    .select({ c: sql<number>`count(*)` })
+    .from(users)
+    .where(sql`${users.isGuest} = 0`);
+
+  const [guestCount] = await db
+    .select({ c: sql<number>`count(*)` })
+    .from(images)
+    .where(sql`${images.deletedAt} is null and ${images.userId} in (select id from users where is_guest = 1)`);
   const [albumCount] = await db.select({ c: sql<number>`count(*)` }).from(albums);
   const [shareCount] = await db.select({ c: sql<number>`count(*)` }).from(shares);
   const [activeShares] = await db
@@ -66,6 +74,7 @@ export async function GET(req: NextRequest) {
     })
     .from(users)
     .leftJoin(images, sql`${images.userId} = ${users.id} and ${images.deletedAt} is null`)
+    .where(sql`${users.isGuest} = 0`)
     .groupBy(users.id)
     .orderBy(desc(sql`coalesce(sum(${images.size}), 0)`))
     .limit(5);
@@ -101,6 +110,7 @@ export async function GET(req: NextRequest) {
       shares: Number(shareCount?.c ?? 0),
       active_shares: Number(activeShares?.c ?? 0),
       today_uploads: Number(today?.c ?? 0),
+      guest_images: Number(guestCount?.c ?? 0),
     },
     trend: trend.map((t) => ({ day: t.day, count: Number(t.count), bytes: Number(t.bytes) })),
     storages: byStorage.map((s) => ({

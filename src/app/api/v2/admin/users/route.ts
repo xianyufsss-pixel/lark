@@ -26,6 +26,7 @@ export async function GET(req: NextRequest) {
       email: users.email,
       name: users.name,
       isAdmin: users.isAdmin,
+      isGuest: users.isGuest,
       status: users.status,
       capacityUsed: users.capacityUsed,
       lastLoginAt: users.lastLoginAt,
@@ -46,6 +47,7 @@ export async function GET(req: NextRequest) {
       email: u.email,
       name: u.name,
       is_admin: !!u.isAdmin,
+      is_guest: !!u.isGuest,
       status: u.status,
       capacity_used: u.capacityUsed,
       image_count: Number(u.imageCount ?? 0),
@@ -82,6 +84,7 @@ export async function PATCH(req: NextRequest) {
 
   const [target] = await db.select().from(users).where(eq(users.id, body.id)).limit(1);
   if (!target) return apiError('用户不存在', 404);
+  if (target.isGuest) return apiError('内置访客账号不可修改，请到「设置 → 游客上传」调整配额');
 
   const patch: Record<string, unknown> = {};
   if (body.role_group_id) patch.roleGroupId = Number(body.role_group_id);
@@ -127,6 +130,7 @@ export async function DELETE(req: NextRequest) {
 
   const [target] = await db.select().from(users).where(eq(users.id, id)).limit(1);
   if (!target) return apiError('用户不存在', 404);
+  if (target.isGuest) return apiError('内置访客账号不可删除');
 
   const [hasImages] = await db
     .select({ c: sql<number>`count(*)` })

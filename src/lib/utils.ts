@@ -93,6 +93,25 @@ export function requestOrigin(req: Request) {
   return originFromHeaders(req.headers);
 }
 
+/**
+ * 取客户端 IP。反向代理链路上取 X-Forwarded-For 的第一段。
+ * 仅用于限流与审计，不参与权限判断。
+ */
+type HeaderBag = { get(name: string): string | null };
+
+export function clientIpFromHeaders(req: HeaderBag) {
+  const fwd = req.get('x-forwarded-for');
+  if (fwd) {
+    const first = fwd.split(',')[0].trim();
+    if (first) return first.replace(/^::ffff:/, '');
+  }
+  return req.get('cf-connecting-ip') || req.get('x-real-ip') || req.get('x-client-ip') || 'unknown';
+}
+
+export function clientIp(req: { headers: HeaderBag }) {
+  return clientIpFromHeaders(req.headers);
+}
+
 export function apiOk<T>(data: T, message = 'successful') {
   return NextResponse.json({ status: 'success', message, data, time: Math.floor(Date.now() / 1000) });
 }

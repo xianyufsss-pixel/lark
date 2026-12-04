@@ -1,6 +1,10 @@
 import { NextRequest } from 'next/server';
+import { eq } from 'drizzle-orm';
+import { db } from '@/lib/db';
+import { roleGroups } from '@/lib/db/schema';
 import { getAuthFromRequest } from '@/lib/auth';
 import { apiError, apiOk } from '@/lib/utils';
+import { prepareGuest } from '@/lib/guest';
 import {
   DEFAULT_WATERMARK,
   getAllSettings,
@@ -46,6 +50,16 @@ export async function PUT(req: NextRequest) {
     patch.default_role_group = String(Math.max(1, Number(body.default_role_group) || 1));
   }
   if (body.guest_upload !== undefined) patch.guest_upload = body.guest_upload ? '1' : '0';
+  if (body.guest_captcha !== undefined) patch.guest_captcha = body.guest_captcha ? '1' : '0';
+  if (body.guest_gallery !== undefined) patch.guest_gallery = body.guest_gallery ? '1' : '0';
+  if (body.guest_group_id !== undefined) {
+    const id = Number(body.guest_group_id) || 0;
+    if (id > 0) {
+      const [group] = await db.select().from(roleGroups).where(eq(roleGroups.id, id)).limit(1);
+      if (!group) return apiError('指定的游客角色组不存在', 422);
+    }
+    patch.guest_group_id = String(id);
+  }
 
   if (body.anti_hotlink !== undefined) {
     const raw = body.anti_hotlink as Record<string, unknown>;
@@ -80,6 +94,16 @@ export async function PUT(req: NextRequest) {
   if (Object.keys(patch).length === 0) return apiError('没有需要更新的设置', 422);
 
   await setSettings(patch);
+
+  // 首次开启游客上传时，准备「游客」角色组与访客账号，避免用户开完还不能传
+  if (patch.guest_upload === '1') {
+    try {
+      await prepareGuest();
+    } catch (err) {
+      console.error('[settings] 初始化游客角色组失败', err);
+    }
+  }
+
   const map = await getAllSettings();
   return apiOk(map);
 }

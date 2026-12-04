@@ -18,6 +18,7 @@ type Stats = {
     shares: number;
     active_shares: number;
     today_uploads: number;
+    guest_images: number;
   };
   trend: { day: string; count: number; bytes: number }[];
   storages: { id: number; name: string; driver: string; count: number; bytes: number }[];
@@ -127,7 +128,11 @@ function Overview() {
           sub={`回收站 ${stats.totals.trash} 张`}
         />
         <StatCard label="存储用量" value={formatBytes(stats.totals.bytes)} sub={`${stats.totals.albums} 个相册`} />
-        <StatCard label="用户" value={String(stats.totals.users)} sub={`今日上传 ${stats.totals.today_uploads} 张`} />
+        <StatCard
+          label="用户"
+          value={String(stats.totals.users)}
+          sub={`今日上传 ${stats.totals.today_uploads} 张 · 游客图 ${stats.totals.guest_images} 张`}
+        />
         <StatCard
           label="分享链接"
           value={String(stats.totals.shares)}

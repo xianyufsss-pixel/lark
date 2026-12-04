@@ -20,6 +20,7 @@ export async function POST(req: NextRequest) {
     return apiError('邮箱或密码不正确', 401);
   }
   if (user.status !== 'active') return apiError('账号已被停用', 403);
+  if (user.isGuest) return apiError('邮箱或密码不正确', 401);
 
   db.update(users).set({ lastLoginAt: Date.now() }).where(eq(users.id, user.id)).run();
 

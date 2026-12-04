@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS users (
   role_group_id INTEGER NOT NULL DEFAULT 1,
   capacity_used INTEGER NOT NULL DEFAULT 0,
   is_admin INTEGER NOT NULL DEFAULT 0,
+  is_guest INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'active',
   last_login_at INTEGER,
   created_at INTEGER NOT NULL
@@ -153,7 +154,13 @@ function migrate(sqlite: Database.Database) {
     return rows.some((r) => r.name === column);
   };
   const addColumn = (table: string, column: string, ddl: string) => {
-    if (!hasColumn(table, column)) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+    if (hasColumn(table, column)) return;
+    try {
+      sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+    } catch (err) {
+      // 构建或热更新时多个进程可能同时迁移，重复加列直接忽略
+      if (!/duplicate column/i.test(String(err))) throw err;
+    }
   };
 
   addColumn('role_groups', 'rate_per_day', 'rate_per_day INTEGER NOT NULL DEFAULT 0');
@@ -161,6 +168,7 @@ function migrate(sqlite: Database.Database) {
   addColumn('role_groups', 'retention_days', 'retention_days INTEGER NOT NULL DEFAULT 0');
   addColumn('images', 'expires_at', 'expires_at INTEGER');
   addColumn('users', 'last_login_at', 'last_login_at INTEGER');
+  addColumn('users', 'is_guest', 'is_guest INTEGER NOT NULL DEFAULT 0');
 
   sqlite.exec('CREATE INDEX IF NOT EXISTS idx_images_expires ON images(expires_at)');
 }

@@ -63,6 +63,33 @@ export function verifySession(token: string | undefined | null): SessionPayload 
   }
 }
 
+/* ---------------- 通用载荷签名：验证码、分享票据等短期凭证 ---------------- */
+
+export function signPayload<T extends object>(payload: T, ttlMs: number): string {
+  const body = b64url(JSON.stringify({ ...payload, exp: Date.now() + ttlMs }));
+  const sig = crypto.createHmac('sha256', getSecret()).update(body).digest('base64url');
+  return `${body}.${sig}`;
+}
+
+export function verifyPayload<T extends object>(token: string | undefined | null): (T & { exp: number }) | null {
+  if (!token) return null;
+  const idx = token.lastIndexOf('.');
+  if (idx <= 0) return null;
+  const body = token.slice(0, idx);
+  const sig = token.slice(idx + 1);
+  const expected = crypto.createHmac('sha256', getSecret()).update(body).digest('base64url');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as T & { exp: number };
+    if (!payload?.exp || payload.exp < Date.now()) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
 /* ---------------- 存储凭据：AES-256-GCM 落库加密 ---------------- */
 
 export function encryptJSON(value: unknown): string {

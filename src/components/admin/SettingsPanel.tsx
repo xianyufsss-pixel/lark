@@ -12,6 +12,9 @@ type Config = {
   allow_register: boolean;
   default_role_group: number;
   guest_upload: boolean;
+  guest_captcha: boolean;
+  guest_gallery: boolean;
+  guest_group_id: number;
   anti_hotlink: { enabled: boolean; allowEmpty: boolean; domains: string[] };
   watermark: {
     enabled: boolean;
@@ -26,7 +29,14 @@ type Config = {
   };
 };
 
-type GroupBrief = { id: number; name: string };
+type GroupBrief = {
+  id: number;
+  name: string;
+  max_file_size: number;
+  rate_per_day: number;
+  retention_days: number;
+  allow_guest: boolean;
+};
 
 const POSITIONS: { value: WatermarkPosition; label: string }[] = [
   { value: 'bottom-right', label: '右下角' },
@@ -51,6 +61,9 @@ function parse(raw: Record<string, string>): Config {
     allow_register: raw.allow_register !== '0',
     default_role_group: Number(raw.default_role_group) || 1,
     guest_upload: raw.guest_upload === '1',
+    guest_captcha: raw.guest_captcha === '1',
+    guest_gallery: raw.guest_gallery === '1',
+    guest_group_id: Number(raw.guest_group_id) || 0,
     anti_hotlink: safe(raw.anti_hotlink, { enabled: false, allowEmpty: true, domains: [] }),
     watermark: safe(raw.watermark, {
       enabled: false,
@@ -194,6 +207,104 @@ export function SettingsPanel() {
             </select>
           </div>
         </div>
+      </Section>
+
+      <Section
+        title="游客上传"
+        description="无需注册即可上传，图片归入内置访客账号，可在图片库中单独筛选、清理。"
+      >
+        <Toggle
+          checked={config.guest_upload}
+          onChange={(v) => setConfig({ ...config, guest_upload: v })}
+          label="开放游客上传"
+          description="开启后公开页 /upload 对外可用；按 IP 限制频率与每日次数"
+        />
+
+        {config.guest_upload && (
+          <div className="mt-3 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line-soft bg-[#fbfaf7] px-3 py-2.5">
+              <div>
+                <div className="text-[12.5px] font-medium">游客角色组</div>
+                <div className="mt-0.5 text-[11px] text-muted">
+                  容量、单张大小、每日次数、保留天数都取自该组
+                </div>
+              </div>
+              <select
+                value={config.guest_group_id}
+                onChange={(e) => setConfig({ ...config, guest_group_id: Number(e.target.value) })}
+                className="rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[12px] outline-none focus:border-accent/60"
+              >
+                <option value={0}>自动创建「游客」组</option>
+                {groups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {(() => {
+              const group = groups.find((g) => g.id === config.guest_group_id);
+              if (!group) {
+                return (
+                  <p className="text-[11px] leading-relaxed text-muted">
+                    默认游客组：单张 5 MB、每人每分钟 10 张、每日 50 张、保留 30 天。
+                  </p>
+                );
+              }
+              return (
+                <p className="text-[11px] leading-relaxed text-muted">
+                  {group.name}：单张 {Math.round(group.max_file_size / 1024 / 1024)} MB · 每日{' '}
+                  {group.rate_per_day > 0 ? `${group.rate_per_day} 张` : '不限'} ·{' '}
+                  {group.retention_days > 0 ? `保留 ${group.retention_days} 天` : '永久保存'}
+                </p>
+              );
+            })()}
+
+            <Toggle
+              checked={config.guest_captcha}
+              onChange={(v) => setConfig({ ...config, guest_captcha: v })}
+              label="上传前回答算术题"
+              description="被刷时再开；默认靠 IP 限流即可"
+            />
+            <Toggle
+              checked={config.guest_gallery}
+              onChange={(v) => setConfig({ ...config, guest_gallery: v })}
+              label="公开页展示最近上传"
+              description="在 /upload 底部展示 8 张最新公开图片"
+            />
+
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line-soft bg-[#fbfaf7] px-3 py-2.5">
+              <span className="font-mono text-[11.5px] text-ink-soft">/upload</span>
+              <span className="text-[11px] text-muted">公开上传页</span>
+              <div className="ml-auto flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const url = `${window.location.origin}/upload`;
+                    try {
+                      await navigator.clipboard.writeText(url);
+                      toast('链接已复制');
+                    } catch {
+                      toast(url, 'info');
+                    }
+                  }}
+                  className="rounded-md border border-line px-2 py-1 text-[11px] transition hover:bg-black/[0.03]"
+                >
+                  复制链接
+                </button>
+                <a
+                  href="/upload"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="rounded-md border border-line px-2 py-1 text-[11px] transition hover:bg-black/[0.03]"
+                >
+                  打开
+                </a>
+              </div>
+            </div>
+          </div>
+        )}
       </Section>
 
       <Section

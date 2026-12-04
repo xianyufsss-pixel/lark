@@ -10,6 +10,7 @@ type UserRow = {
   email: string;
   name: string;
   is_admin: boolean;
+  is_guest: boolean;
   status: string;
   capacity_used: number;
   image_count: number;
@@ -142,6 +143,11 @@ export function UsersPanel({ currentUserId }: { currentUserId: number }) {
                               管理员
                             </span>
                           )}
+                          {u.is_guest && (
+                            <span className="rounded bg-[#f3f1ec] px-1.5 py-0.5 text-[9.5px] text-muted">
+                              游客上传
+                            </span>
+                          )}
                           {u.id === currentUserId && (
                             <span className="rounded bg-[#f3f1ec] px-1.5 py-0.5 text-[9.5px] text-muted">你</span>
                           )}
@@ -168,6 +174,7 @@ export function UsersPanel({ currentUserId }: { currentUserId: number }) {
                   <td className="px-3 py-3 text-[11px] text-muted">{formatDate(u.last_login_at)}</td>
                   <td className="px-3 py-3">
                     <button
+                      disabled={u.is_guest}
                       onClick={() => void patch(u.id, { status: u.status === 'active' ? 'disabled' : 'active' })}
                       className={`inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[10.5px] font-medium transition ${
                         u.status === 'active'
@@ -183,6 +190,14 @@ export function UsersPanel({ currentUserId }: { currentUserId: number }) {
                   </td>
                   <td className="px-5 py-3">
                     <div className="flex items-center justify-end gap-1">
+                      {u.is_guest ? (
+                        <a
+                          href="/dashboard?owner=guest"
+                          className="rounded-md px-2 py-1 text-[11px] text-ink-soft transition hover:bg-black/5"
+                        >
+                          查看图片
+                        </a>
+                      ) : (
                       <button
                         onClick={() => {
                           setPwdTarget(u);
@@ -192,7 +207,8 @@ export function UsersPanel({ currentUserId }: { currentUserId: number }) {
                       >
                         重置密码
                       </button>
-                      {u.id !== currentUserId && (
+                      )}
+                      {u.id !== currentUserId && !u.is_guest && (
                         <button
                           onClick={() => void patch(u.id, { is_admin: !u.is_admin })}
                           className="rounded-md px-2 py-1 text-[11px] text-ink-soft transition hover:bg-black/5"
@@ -200,7 +216,7 @@ export function UsersPanel({ currentUserId }: { currentUserId: number }) {
                           {u.is_admin ? '取消管理员' : '设为管理员'}
                         </button>
                       )}
-                      {u.id !== currentUserId && u.image_count === 0 && (
+                      {u.id !== currentUserId && !u.is_guest && u.image_count === 0 && (
                         <button
                           onClick={() => void remove(u)}
                           className="rounded-md px-2 py-1 text-[11px] text-danger transition hover:bg-danger/5"

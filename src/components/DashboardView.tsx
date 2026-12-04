@@ -16,6 +16,8 @@ export function DashboardView() {
   const trash = params.get('trash') === '1';
 
   const { albums, profile, refreshProfile } = useWorkspace();
+  // 管理员专用的「游客上传」视图
+  const guestScope = params.get('owner') === 'guest' && !!profile?.is_admin;
   const { open } = useUploader();
 
   const [images, setImages] = useState<ApiImage[]>([]);
@@ -38,7 +40,7 @@ export function DashboardView() {
 
   useEffect(() => {
     setSelected(new Set());
-  }, [albumId, trash, debouncedQ]);
+  }, [albumId, trash, debouncedQ, guestScope]);
 
   const load = async (page: number, append: boolean) => {
     if (append) setLoadingMore(true);
@@ -49,6 +51,7 @@ export function DashboardView() {
     sp.set('per_page', '30');
     if (albumId) sp.set('album_id', String(albumId));
     if (trash) sp.set('trash', '1');
+    if (guestScope) sp.set('owner', 'guest');
     if (debouncedQ) sp.set('q', debouncedQ);
 
     try {
@@ -72,14 +75,14 @@ export function DashboardView() {
   useEffect(() => {
     void load(1, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [albumId, trash, debouncedQ]);
+  }, [albumId, trash, debouncedQ, guestScope]);
 
   useEffect(() => {
     const handler = () => void load(1, false);
     window.addEventListener('lark:uploaded', handler);
     return () => window.removeEventListener('lark:uploaded', handler);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [albumId, trash, debouncedQ]);
+  }, [albumId, trash, debouncedQ, guestScope]);
 
   const toggle = (id: number) => {
     setSelected((prev) => {
@@ -128,7 +131,7 @@ export function DashboardView() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-baseline gap-3">
             <h1 className="text-[22px] font-semibold tracking-tight lg:text-[25px]">
-              {trash ? '回收站' : albumName || '图片库'}
+              {trash ? '回收站' : guestScope ? '游客上传' : albumName || '图片库'}
             </h1>
             <span className="text-[12px] text-muted">
               {meta ? `${meta.total} 张` : '—'}
@@ -158,7 +161,7 @@ export function DashboardView() {
               />
             </div>
 
-            {!trash && (
+            {!trash && !guestScope && (
               <button onClick={open} className="btn-primary h-9 px-3.5 text-[13px]">
                 <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.8">
                   <path d="M8 3v10M3 8h10" strokeLinecap="round" />
@@ -171,6 +174,17 @@ export function DashboardView() {
       </header>
 
       <div className="px-5 py-5 lg:px-9 lg:py-6">
+        {guestScope && (
+          <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-[#fbfaf7] px-3.5 py-2.5 text-[11.5px] text-muted">
+            <span className="rounded bg-[#f3f1ec] px-1.5 py-0.5 text-[10.5px] font-medium text-ink-soft">
+              管理员视图
+            </span>
+            这些图片由未登录访客上传，公开可访问，超过保留期会自动清理。
+            <a href="/dashboard" className="ml-auto text-ink-soft underline-offset-2 hover:underline">
+              返回我的图片
+            </a>
+          </div>
+        )}
         {loading ? (
           <div className="columns-2 gap-3.5 sm:columns-3 xl:columns-4 2xl:columns-5">
             {Array.from({ length: 10 }).map((_, i) => (

@@ -31,6 +31,8 @@ export const users = sqliteTable('users', {
   roleGroupId: integer('role_group_id').notNull().default(1),
   capacityUsed: integer('capacity_used').notNull().default(0),
   isAdmin: integer('is_admin').notNull().default(0),
+  /** 内置访客账号：承接游客上传，不能登录 */
+  isGuest: integer('is_guest').notNull().default(0),
   status: text('status').notNull().default('active'),
   lastLoginAt: integer('last_login_at'),
   createdAt: integer('created_at').notNull(),

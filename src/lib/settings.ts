@@ -62,6 +62,9 @@ const DEFAULTS: Record<string, string> = {
   allow_register: '1',
   default_role_group: '1',
   guest_upload: '0',
+  guest_captcha: '0',
+  guest_gallery: '1',
+  guest_group_id: '0',
   anti_hotlink: JSON.stringify(DEFAULT_ANTI_HOTLINK),
   watermark: JSON.stringify(DEFAULT_WATERMARK),
 };
