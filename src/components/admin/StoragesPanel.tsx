@@ -7,22 +7,14 @@ import { Field, Modal, Section, Toggle, EmptyHint } from './ui';
 type StorageRow = {
   id: number;
   name: string;
-  driver: 'local' | 's3';
+  driver: 'local' | 's3' | 'ftp' | 'sftp' | 'webdav';
   public_url: string;
   path_template: string;
   is_default: boolean;
   enabled: boolean;
   image_count: number;
   role_group_ids: number[];
-  config: {
-    endpoint: string;
-    region: string;
-    bucket: string;
-    access_key_id: string;
-    force_path_style: boolean;
-    cdn_url: string;
-    has_secret: boolean;
-  };
+  config: Record<string, unknown>;
 };
 
 type GroupBrief = { id: number; name: string };
@@ -30,7 +22,15 @@ type GroupBrief = { id: number; name: string };
 type Form = {
   id: number;
   name: string;
-  driver: 'local' | 's3';
+  driver: 'local' | 's3' | 'ftp' | 'sftp' | 'webdav';
+  host: string;
+  port: string;
+  username: string;
+  password: string;
+  privateKey: string;
+  basePath: string;
+  davUrl: string;
+  ftpSecure: boolean;
   endpoint: string;
   region: string;
   bucket: string;
@@ -49,6 +49,14 @@ const BLANK: Form = {
   id: 0,
   name: '',
   driver: 'local',
+  host: '',
+  port: '',
+  username: '',
+  password: '',
+  privateKey: '',
+  basePath: '',
+  davUrl: '',
+  ftpSecure: false,
   endpoint: '',
   region: '',
   bucket: '',
@@ -75,14 +83,22 @@ function toForm(row: StorageRow): Form {
   return {
     id: row.id,
     name: row.name,
-    driver: row.driver,
-    endpoint: row.config.endpoint,
-    region: row.config.region,
-    bucket: row.config.bucket,
-    access_key_id: row.config.access_key_id,
+    driver: row.driver as Form['driver'],
+    host: String(row.config.host ?? ''),
+    port: String(row.config.port ?? ''),
+    username: String(row.config.user ?? row.config.username ?? ''),
+    password: '',
+    privateKey: '',
+    basePath: String(row.config.basePath ?? ''),
+    davUrl: String(row.config.url ?? ''),
+    ftpSecure: !!row.config.secure,
+    endpoint: String(row.config.endpoint ?? ''),
+    region: String(row.config.region ?? ''),
+    bucket: String(row.config.bucket ?? ''),
+    access_key_id: String(row.config.access_key_id ?? ''),
     secret_access_key: '',
-    force_path_style: row.config.force_path_style,
-    cdn_url: row.config.cdn_url,
+    force_path_style: !!row.config.force_path_style,
+    cdn_url: String(row.config.cdn_url ?? ''),
     public_url: row.public_url,
     path_template: row.path_template,
     enabled: row.enabled,
@@ -120,15 +136,43 @@ export function StoragesPanel() {
       id: form.id || undefined,
       name: form.name,
       driver: form.driver,
-      config: {
-        endpoint: form.endpoint,
-        region: form.region,
-        bucket: form.bucket,
-        access_key_id: form.access_key_id,
-        secret_access_key: form.secret_access_key,
-        force_path_style: form.force_path_style,
-        cdn_url: form.cdn_url,
-      },
+      config:
+        form.driver === 's3'
+          ? {
+              endpoint: form.endpoint,
+              region: form.region,
+              bucket: form.bucket,
+              access_key_id: form.access_key_id,
+              secret_access_key: form.secret_access_key,
+              force_path_style: form.force_path_style,
+              cdn_url: form.cdn_url,
+            }
+          : form.driver === 'ftp'
+            ? {
+                host: form.host,
+                port: Number(form.port) || 21,
+                user: form.username,
+                password: form.password,
+                secure: form.ftpSecure,
+                basePath: form.basePath,
+              }
+            : form.driver === 'sftp'
+              ? {
+                  host: form.host,
+                  port: Number(form.port) || 22,
+                  user: form.username,
+                  password: form.password,
+                  privateKey: form.privateKey,
+                  basePath: form.basePath,
+                }
+              : form.driver === 'webdav'
+                ? {
+                    url: form.davUrl,
+                    username: form.username,
+                    password: form.password,
+                    basePath: form.basePath,
+                  }
+                : {},
       public_url: form.public_url,
       path_template: form.path_template,
       enabled: form.enabled,
@@ -142,6 +186,11 @@ export function StoragesPanel() {
     if (!body || !form) return;
     if (!form.name.trim()) return toast('请填写存储名称', 'error');
     if (form.driver === 's3' && (!form.endpoint || !form.bucket)) return toast('请填写 Endpoint 与 Bucket', 'error');
+    if ((form.driver === 'ftp' || form.driver === 'sftp') && !form.host) return toast('请填写主机地址', 'error');
+    if (form.driver === 'webdav' && !form.davUrl) return toast('请填写 WebDAV 地址', 'error');
+    if ((form.driver === 'ftp' || form.driver === 'sftp' || form.driver === 'webdav') && !form.public_url) {
+      return toast('这类存储没有默认公网地址，请填写「公开访问域名」', 'error');
+    }
 
     setBusy(true);
     try {
@@ -193,7 +242,7 @@ export function StoragesPanel() {
     <div className="space-y-4">
       <Section
         title="存储策略"
-        description="一套 S3 兼容驱动即可覆盖阿里云 OSS、腾讯云 COS、七牛、Cloudflare R2、MinIO 与 Backblaze B2。凭据使用 AES-256-GCM 加密后落库。"
+        description="本地磁盘、S3 兼容对象存储（OSS / COS / R2 / MinIO / B2）、FTP / SFTP 以及 WebDAV 共用同一套读写接口。凭据使用 AES-256-GCM 加密后落库，页面上永不回显明文。"
         action={
           <button onClick={() => setForm({ ...BLANK })} className="btn-primary shrink-0">
             新建存储
@@ -215,7 +264,17 @@ export function StoragesPanel() {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-[13px] font-medium">{row.name}</span>
-                      <span className="chip">{row.driver === 's3' ? 'S3 兼容' : '本地'}</span>
+                      <span className="chip">
+                        {row.driver === 's3'
+                          ? 'S3 兼容'
+                          : row.driver === 'ftp'
+                            ? 'FTP'
+                            : row.driver === 'sftp'
+                              ? 'SFTP'
+                              : row.driver === 'webdav'
+                                ? 'WebDAV'
+                                : '本地'}
+                      </span>
                       {row.is_default && (
                         <span className="rounded bg-accent-soft px-1.5 py-0.5 text-[9.5px] font-medium text-accent">
                           默认
@@ -227,8 +286,18 @@ export function StoragesPanel() {
                     </div>
                     <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted">
                       <span>{row.image_count} 张图片</span>
-                      {row.driver === 's3' && <span>Bucket：{row.config.bucket || '—'}</span>}
-                      {row.driver === 's3' && <span className="max-w-[280px] truncate">Endpoint：{row.config.endpoint}</span>}
+                      {row.driver === 's3' && <span>Bucket：{String(row.config.bucket || '—')}</span>}
+                      {row.driver === 's3' && (
+                        <span className="max-w-[280px] truncate">Endpoint：{String(row.config.endpoint ?? '')}</span>
+                      )}
+                      {(row.driver === 'ftp' || row.driver === 'sftp') && (
+                        <span>
+                          {row.driver.toUpperCase()}：{String(row.config.host ?? '')}:{String(row.config.port ?? '')}
+                        </span>
+                      )}
+                      {row.driver === 'webdav' && (
+                        <span className="max-w-[280px] truncate">WebDAV：{String(row.config.url ?? '')}</span>
+                      )}
                       <span className="max-w-[280px] truncate">路径：{row.path_template}</span>
                       <span>
                         可用角色组：
@@ -278,9 +347,120 @@ export function StoragesPanel() {
                 >
                   <option value="local">本地磁盘</option>
                   <option value="s3">S3 兼容（OSS / COS / R2 / MinIO / B2）</option>
+                  <option value="ftp">FTP</option>
+                  <option value="sftp">SFTP</option>
+                  <option value="webdav">WebDAV</option>
                 </select>
               </Field>
             </div>
+
+            {(form.driver === 'ftp' || form.driver === 'sftp') && (
+              <div className="grid gap-4 sm:grid-cols-3">
+                <Field label="主机地址">
+                  <input
+                    value={form.host}
+                    onChange={(e) => set({ host: e.target.value })}
+                    className="input font-mono text-[12px]"
+                    placeholder="ftp.example.com"
+                  />
+                </Field>
+                <Field label="端口" hint={form.driver === 'ftp' ? '默认 21' : '默认 22'}>
+                  <input
+                    value={form.port}
+                    onChange={(e) => set({ port: e.target.value })}
+                    className="input"
+                    placeholder={form.driver === 'ftp' ? '21' : '22'}
+                  />
+                </Field>
+                <Field label="远程目录" hint="文件会写到这里，例如 images">
+                  <input
+                    value={form.basePath}
+                    onChange={(e) => set({ basePath: e.target.value })}
+                    className="input font-mono text-[12px]"
+                    placeholder="images"
+                  />
+                </Field>
+                <Field label="账号">
+                  <input
+                    value={form.username}
+                    onChange={(e) => set({ username: e.target.value })}
+                    className="input"
+                    autoComplete="off"
+                  />
+                </Field>
+                <Field label="密码">
+                  <input
+                    type="password"
+                    value={form.password}
+                    onChange={(e) => set({ password: e.target.value })}
+                    className="input"
+                    placeholder="留空则不修改"
+                    autoComplete="new-password"
+                  />
+                </Field>
+                {form.driver === 'ftp' && (
+                  <div className="flex items-end pb-2">
+                    <Toggle
+                      checked={form.ftpSecure}
+                      onChange={(v) => set({ ftpSecure: v })}
+                      label="FTPS"
+                      description="显式 TLS，端口通常为 21 或 990"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {form.driver === 'sftp' && (
+              <Field label="私钥（可选）" hint="填写后优先于密码；支持 OpenSSH 格式，粘贴完整内容">
+                <textarea
+                  value={form.privateKey}
+                  onChange={(e) => set({ privateKey: e.target.value })}
+                  rows={4}
+                  className="input resize-none font-mono text-[11.5px]"
+                  placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
+                />
+              </Field>
+            )}
+
+            {form.driver === 'webdav' && (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="服务地址" hint="含协议，例如 https://dav.example.com/remote.php/dav/files/me">
+                  <input
+                    value={form.davUrl}
+                    onChange={(e) => set({ davUrl: e.target.value })}
+                    className="input font-mono text-[12px]"
+                    placeholder="https://dav.example.com/dav"
+                  />
+                </Field>
+                <Field label="子目录" hint="选填">
+                  <input
+                    value={form.basePath}
+                    onChange={(e) => set({ basePath: e.target.value })}
+                    className="input font-mono text-[12px]"
+                    placeholder="images"
+                  />
+                </Field>
+                <Field label="账号">
+                  <input
+                    value={form.username}
+                    onChange={(e) => set({ username: e.target.value })}
+                    className="input"
+                    autoComplete="off"
+                  />
+                </Field>
+                <Field label="密码">
+                  <input
+                    type="password"
+                    value={form.password}
+                    onChange={(e) => set({ password: e.target.value })}
+                    className="input"
+                    placeholder="留空则不修改"
+                    autoComplete="new-password"
+                  />
+                </Field>
+              </div>
+            )}
 
             {form.driver === 's3' && (
               <>
@@ -355,7 +535,14 @@ export function StoragesPanel() {
             )}
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="公开访问域名" hint="选填。留空则按驱动生成默认地址">
+              <Field
+                label="公开访问域名"
+                hint={
+                  form.driver === 'ftp' || form.driver === 'sftp' || form.driver === 'webdav'
+                    ? '必填。这类驱动没有默认公网地址，填图片对外访问的前缀（通常是对象存储/反代域名 + 远程目录）'
+                    : '选填。留空则按驱动生成默认地址'
+                }
+              >
                 <input
                   value={form.public_url}
                   onChange={(e) => set({ public_url: e.target.value })}

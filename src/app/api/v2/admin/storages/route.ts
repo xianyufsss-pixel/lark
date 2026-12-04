@@ -12,6 +12,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 type StorageConfig = {
+  // S3 兼容
   endpoint?: string;
   region?: string;
   bucket?: string;
@@ -19,36 +20,141 @@ type StorageConfig = {
   secretAccessKey?: string;
   forcePathStyle?: boolean;
   cdnUrl?: string;
+  // FTP / SFTP
+  host?: string;
+  port?: number;
+  user?: string;
+  password?: string;
+  privateKey?: string;
+  secure?: boolean;
+  // WebDAV
+  url?: string;
+  username?: string;
+  // 通用
+  basePath?: string;
 };
 
+const DRIVERS = ['local', 's3', 'ftp', 'sftp', 'webdav'] as const;
+type DriverName = (typeof DRIVERS)[number];
+
+/** 前端只拿到「是否已设置」，密码类字段永不回显 */
 function maskConfig(storage: { driver: string; config: string }) {
   const cfg = decryptJSON<StorageConfig>(storage.config);
-  return {
-    endpoint: cfg.endpoint || '',
-    region: cfg.region || '',
-    bucket: cfg.bucket || '',
-    access_key_id: cfg.accessKeyId ? `${cfg.accessKeyId.slice(0, 4)}****` : '',
-    force_path_style: cfg.forcePathStyle ?? true,
-    cdn_url: cfg.cdnUrl || '',
-    has_secret: !!cfg.secretAccessKey,
-  };
+  if (storage.driver === 's3') {
+    return {
+      endpoint: cfg.endpoint || '',
+      region: cfg.region || '',
+      bucket: cfg.bucket || '',
+      access_key_id: cfg.accessKeyId || '',
+      force_path_style: cfg.forcePathStyle ?? true,
+      cdn_url: cfg.cdnUrl || '',
+      has_secret: !!cfg.secretAccessKey,
+    };
+  }
+  if (storage.driver === 'ftp') {
+    return {
+      host: cfg.host || '',
+      port: cfg.port ?? 21,
+      user: cfg.user || '',
+      secure: !!cfg.secure,
+      basePath: cfg.basePath || '',
+      has_secret: !!cfg.password,
+    };
+  }
+  if (storage.driver === 'sftp') {
+    return {
+      host: cfg.host || '',
+      port: cfg.port ?? 22,
+      user: cfg.user || '',
+      basePath: cfg.basePath || '',
+      has_secret: !!cfg.password,
+      has_private_key: !!cfg.privateKey,
+    };
+  }
+  if (storage.driver === 'webdav') {
+    return {
+      url: cfg.url || '',
+      username: cfg.username || '',
+      basePath: cfg.basePath || '',
+      has_secret: !!cfg.password,
+    };
+  }
+  return {};
 }
 
-function mergeConfig(body: Record<string, unknown>, previous?: StorageConfig): StorageConfig {
+/**
+ * 按驱动类型挑选字段落库。
+ * 密码类字段前端留空 = 保留旧值（编辑时不需要重新输入密码）。
+ */
+function mergeConfig(driver: DriverName, body: Record<string, unknown>, previous?: StorageConfig): StorageConfig {
   const raw = (body.config || {}) as Record<string, unknown>;
-  const secret = String(raw.secret_access_key ?? raw.secretAccessKey ?? '').trim();
-  const accessKey = String(raw.access_key_id ?? raw.accessKeyId ?? '').trim();
-
-  return {
-    endpoint: String(raw.endpoint ?? previous?.endpoint ?? '').trim(),
-    region: String(raw.region ?? previous?.region ?? '').trim(),
-    bucket: String(raw.bucket ?? previous?.bucket ?? '').trim(),
-    accessKeyId: accessKey || previous?.accessKeyId || '',
-    // 前端留空表示不改动已有密钥
-    secretAccessKey: secret || previous?.secretAccessKey || '',
-    forcePathStyle: raw.force_path_style !== undefined ? !!raw.force_path_style : (previous?.forcePathStyle ?? true),
-    cdnUrl: String(raw.cdn_url ?? raw.cdnUrl ?? previous?.cdnUrl ?? '').trim(),
+  const str = (keys: string[], fallback = '') => {
+    for (const k of keys) {
+      const v = raw[k];
+      if (v !== undefined && v !== null) return String(v).trim();
+    }
+    return fallback;
   };
+  const keep = (keys: string[], prev?: string) => {
+    for (const k of keys) {
+      const v = raw[k];
+      if (v !== undefined && v !== null && String(v).trim() !== '') return String(v).trim();
+    }
+    return prev || '';
+  };
+  const num = (keys: string[], fallback: number) => {
+    for (const k of keys) {
+      const n = Number(raw[k]);
+      if (Number.isFinite(n) && n > 0) return n;
+    }
+    return fallback;
+  };
+
+  if (driver === 's3') {
+    return {
+      endpoint: str(['endpoint'], previous?.endpoint || ''),
+      region: str(['region'], previous?.region || ''),
+      bucket: str(['bucket'], previous?.bucket || ''),
+      accessKeyId: keep(['access_key_id', 'accessKeyId'], previous?.accessKeyId),
+      secretAccessKey: keep(['secret_access_key', 'secretAccessKey'], previous?.secretAccessKey),
+      forcePathStyle:
+        raw.force_path_style !== undefined ? !!raw.force_path_style : (previous?.forcePathStyle ?? true),
+      cdnUrl: str(['cdn_url', 'cdnUrl'], previous?.cdnUrl || ''),
+    };
+  }
+
+  if (driver === 'ftp') {
+    return {
+      host: str(['host'], previous?.host || ''),
+      port: num(['port'], previous?.port ?? 21),
+      user: str(['user', 'username'], previous?.user || ''),
+      password: keep(['password'], previous?.password),
+      secure: raw.secure !== undefined ? !!raw.secure : (previous?.secure ?? false),
+      basePath: str(['basePath', 'base_path'], previous?.basePath || ''),
+    };
+  }
+
+  if (driver === 'sftp') {
+    return {
+      host: str(['host'], previous?.host || ''),
+      port: num(['port'], previous?.port ?? 22),
+      user: str(['user', 'username'], previous?.user || ''),
+      password: keep(['password'], previous?.password),
+      privateKey: keep(['privateKey', 'private_key'], previous?.privateKey),
+      basePath: str(['basePath', 'base_path'], previous?.basePath || ''),
+    };
+  }
+
+  if (driver === 'webdav') {
+    return {
+      url: str(['url', 'endpoint'], previous?.url || ''),
+      username: str(['username', 'user'], previous?.username || ''),
+      password: keep(['password'], previous?.password),
+      basePath: str(['basePath', 'base_path'], previous?.basePath || ''),
+    };
+  }
+
+  return {};
 }
 
 export async function GET(req: NextRequest) {
@@ -95,12 +201,19 @@ export async function POST(req: NextRequest) {
   const name = String(body.name || '').trim();
   const driver = String(body.driver || 'local');
   if (!name) return apiError('存储名称不能为空', 422);
-  if (!['local', 's3'].includes(driver)) return apiError('不支持的驱动类型', 422);
+  if (!DRIVERS.includes(driver as DriverName)) return apiError('不支持的驱动类型', 422);
 
-  const config = mergeConfig(body);
+  const config = mergeConfig(driver as DriverName, body);
   if (driver === 's3') {
     if (!config.bucket) return apiError('S3 兼容存储需要填写 Bucket', 422);
     if (!config.endpoint) return apiError('S3 兼容存储需要填写 Endpoint', 422);
+  }
+  if ((driver === 'ftp' || driver === 'sftp') && !config.host) {
+    return apiError('请填写主机地址', 422);
+  }
+  if (driver === 'webdav' && !config.url) return apiError('请填写 WebDAV 服务地址', 422);
+  if (driver !== 'local' && driver !== 's3' && !String(body.public_url || '').trim()) {
+    return apiError('这类存储需要填写公开访问域名，否则生成的链接无法直接访问', 422);
   }
 
   const isDefault = !!body.is_default;
@@ -138,9 +251,11 @@ export async function PATCH(req: NextRequest) {
 
   const previous = decryptJSON<StorageConfig>(row.config);
   const driver = body.driver ? String(body.driver) : row.driver;
-  if (!['local', 's3'].includes(driver)) return apiError('不支持的驱动类型', 422);
+  if (!DRIVERS.includes(driver as DriverName)) {
+    return apiError('不支持的驱动类型', 422);
+  }
 
-  const config = body.config ? mergeConfig(body, previous) : previous;
+  const config = body.config ? mergeConfig(driver as DriverName, body, previous) : previous;
   const patch: Record<string, unknown> = {
     driver,
     config: encryptJSON(config),
@@ -202,12 +317,14 @@ export async function PUT(req: NextRequest) {
   if (body.id) {
     const [row] = await db.select().from(storages).where(eq(storages.id, Number(body.id))).limit(1);
     if (!row) return apiError('存储不存在', 404);
-    driverType = row.driver;
-    publicUrl = row.publicUrl;
-    config = body.config ? mergeConfig(body, decryptJSON<StorageConfig>(row.config)) : decryptJSON(row.config);
+    const previous = decryptJSON<StorageConfig>(row.config);
+    if (!body.driver) driverType = row.driver;
+    if (!body.public_url) publicUrl = row.publicUrl;
+    config = body.config ? mergeConfig(driverType as DriverName, body, previous) : previous;
   } else {
-    config = mergeConfig(body);
+    config = mergeConfig(driverType as DriverName, body);
   }
+  if (!DRIVERS.includes(driverType as DriverName)) return apiError('不支持的驱动类型', 422);
 
   const probeKey = `__lark_probe/${Date.now()}-${Math.random().toString(16).slice(2)}.png`;
   try {

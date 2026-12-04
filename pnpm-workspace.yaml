@@ -3,9 +3,13 @@ onlyBuiltDependencies:
   - better-sqlite3
   - esbuild
   - sharp
+  - ssh2
+  - cpu-features
 
 # pnpm 12+ 使用的新配置名，与上面的 onlyBuiltDependencies 保持同步
 allowBuilds:
   better-sqlite3: true
   esbuild: true
   sharp: true
+  ssh2: true
+  cpu-features: true

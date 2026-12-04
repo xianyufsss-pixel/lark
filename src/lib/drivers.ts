@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { Readable, Writable } from 'node:stream';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { STORAGE_DIR } from './config';
@@ -142,6 +143,21 @@ export function getDriver(storage: StorageRow): StorageDriver {
     if (!cfg.bucket) throw new Error('S3 存储缺少 bucket 配置');
     return new S3Driver(cfg);
   }
+  if (storage.driver === 'ftp') {
+    const cfg = decryptJSON<FtpConfig>(storage.config);
+    if (!cfg.host) throw new Error('FTP 存储缺少主机地址');
+    return new FtpDriver(cfg);
+  }
+  if (storage.driver === 'sftp') {
+    const cfg = decryptJSON<SftpConfig>(storage.config);
+    if (!cfg.host) throw new Error('SFTP 存储缺少主机地址');
+    return new SftpDriver(cfg);
+  }
+  if (storage.driver === 'webdav') {
+    const cfg = decryptJSON<WebdavConfig>(storage.config);
+    if (!cfg.url) throw new Error('WebDAV 存储缺少服务地址');
+    return new WebdavDriver(cfg);
+  }
   return new LocalDriver();
 }
 
@@ -157,5 +173,226 @@ export function localRootReady() {
     return true;
   } catch {
     return false;
+  }
+}
+
+/* ---------------- FTP ---------------- */
+
+type FtpConfig = {
+  host?: string;
+  port?: number;
+  user?: string;
+  password?: string;
+  secure?: boolean;
+  basePath?: string;
+  publicUrl?: string;
+};
+
+export class FtpDriver implements StorageDriver {
+  readonly name = 'ftp';
+  constructor(private cfg: FtpConfig) {}
+
+  private target(key: string) {
+    const base = (this.cfg.basePath || '').replace(/^\/+|\/+$/g, '');
+    return base ? `${base}/${key}` : key;
+  }
+
+  private async withClient<T>(fn: (client: import('basic-ftp').Client) => Promise<T>) {
+    const { Client } = await import('basic-ftp');
+    const client = new Client(15_000);
+    try {
+      await client.access({
+        host: this.cfg.host || '',
+        port: this.cfg.port || 21,
+        user: this.cfg.user || '',
+        password: this.cfg.password || '',
+        secure: !!this.cfg.secure,
+      });
+      return await fn(client);
+    } finally {
+      client.close();
+    }
+  }
+
+  async put(key: string, body: Buffer) {
+    await this.withClient(async (client) => {
+      const target = this.target(key);
+      await client.ensureDir(path.posix.dirname(target));
+      await client.uploadFrom(Readable.from(body), path.posix.basename(target));
+    });
+  }
+
+  async get(key: string) {
+    return this.withClient(async (client) => {
+      const chunks: Buffer[] = [];
+      const sink = new Writable({
+        write(chunk, _enc, cb) {
+          chunks.push(Buffer.from(chunk));
+          cb();
+        },
+      });
+      await client.downloadTo(sink, this.target(key));
+      return Buffer.concat(chunks);
+    });
+  }
+
+  async delete(key: string) {
+    await this.withClient(async (client) => {
+      await client.remove(this.target(key)).catch(() => {});
+    });
+  }
+
+  async exists(key: string) {
+    try {
+      await this.get(key);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  publicUrl(key: string) {
+    if (!this.cfg.publicUrl) return '';
+    return `${this.cfg.publicUrl.replace(/\/+$/, '')}/${this.target(key)}`;
+  }
+}
+
+/* ---------------- SFTP ---------------- */
+
+/** ssh2-sftp-client 没有自带类型，这里只声明用到的部分 */
+type SftpLike = {
+  connect(options: Record<string, unknown>): Promise<unknown>;
+  put(buffer: Buffer, remotePath: string): Promise<unknown>;
+  get(remotePath: string): Promise<Buffer | string>;
+  delete(remotePath: string, noErrorOK?: boolean): Promise<unknown>;
+  mkdir(remotePath: string, recursive?: boolean): Promise<unknown>;
+  exists(remotePath: string): Promise<unknown>;
+  end(): Promise<unknown>;
+};
+
+type SftpConfig = {
+  host?: string;
+  port?: number;
+  user?: string;
+  password?: string;
+  privateKey?: string;
+  basePath?: string;
+  publicUrl?: string;
+};
+
+export class SftpDriver implements StorageDriver {
+  readonly name = 'sftp';
+  constructor(private cfg: SftpConfig) {}
+
+  private remotePath(key: string) {
+    const base = (this.cfg.basePath || '').replace(/\/+$/, '');
+    return base ? `${base}/${key}` : key;
+  }
+
+  private async withClient<T>(fn: (client: SftpLike) => Promise<T>) {
+    const mod = await import('ssh2-sftp-client');
+    const Client = (mod as unknown as { default: new () => SftpLike }).default;
+    const client = new Client();
+    try {
+      await client.connect({
+        host: this.cfg.host || '',
+        port: this.cfg.port || 22,
+        username: this.cfg.user || '',
+        password: this.cfg.password || undefined,
+        privateKey: this.cfg.privateKey || undefined,
+        readyTimeout: 15_000,
+      });
+      return await fn(client);
+    } finally {
+      await client.end().catch(() => {});
+    }
+  }
+
+  async put(key: string, body: Buffer) {
+    await this.withClient(async (client) => {
+      const remote = this.remotePath(key);
+      const dir = remote.slice(0, remote.lastIndexOf('/'));
+      if (dir) await client.mkdir(dir, true).catch(() => {});
+      await client.put(body, remote);
+    });
+  }
+
+  async get(key: string) {
+    return this.withClient(async (client) => {
+      const data = await client.get(this.remotePath(key));
+      return typeof data === 'string' ? Buffer.from(data) : data;
+    });
+  }
+
+  async delete(key: string) {
+    await this.withClient(async (client) => {
+      await client.delete(this.remotePath(key)).catch(() => {});
+    });
+  }
+
+  async exists(key: string) {
+    return this.withClient(async (client) => {
+      const found = await client.exists(this.remotePath(key));
+      return found !== false && found !== undefined;
+    });
+  }
+
+  publicUrl(key: string) {
+    if (!this.cfg.publicUrl) return '';
+    return `${this.cfg.publicUrl.replace(/\/+$/, '')}/${this.remotePath(key)}`;
+  }
+}
+
+/* ---------------- WebDAV ---------------- */
+
+type WebdavConfig = {
+  url?: string;
+  username?: string;
+  password?: string;
+  basePath?: string;
+  publicUrl?: string;
+};
+
+export class WebdavDriver implements StorageDriver {
+  readonly name = 'webdav';
+  constructor(private cfg: WebdavConfig) {}
+
+  private async client() {
+    const { createClient } = await import('webdav');
+    const root = (this.cfg.url || '').replace(/\/+$/, '');
+    const base = (this.cfg.basePath || '').replace(/^\/+|\/+$/g, '');
+    return createClient(base ? `${root}/${base}` : root, {
+      username: this.cfg.username || undefined,
+      password: this.cfg.password || undefined,
+    });
+  }
+
+  async put(key: string, body: Buffer, contentType: string) {
+    const client = await this.client();
+    const dir = key.includes('/') ? key.slice(0, key.lastIndexOf('/')) : '';
+    if (dir) await client.createDirectory(dir).catch(() => {});
+    await client.putFileContents(key, body, { overwrite: true, headers: { 'Content-Type': contentType } });
+  }
+
+  async get(key: string) {
+    const client = await this.client();
+    const data = await client.getFileContents(key);
+    return Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer);
+  }
+
+  async delete(key: string) {
+    const client = await this.client();
+    await client.deleteFile(key).catch(() => {});
+  }
+
+  async exists(key: string) {
+    const client = await this.client();
+    return client.exists(key).catch(() => false);
+  }
+
+  publicUrl(key: string) {
+    if (!this.cfg.publicUrl) return '';
+    const base = (this.cfg.basePath || '').replace(/^\/+|\/+$/g, '');
+    return `${this.cfg.publicUrl.replace(/\/+$/, '')}/${base ? `${base}/` : ''}${key}`;
   }
 }
