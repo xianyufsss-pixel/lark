@@ -177,3 +177,27 @@ export const emailTokens = sqliteTable('email_tokens', {
 });
 
 export type EmailToken = typeof emailTokens.$inferSelect;
+
+/** 点赞：登录用户用 u:id，未登录按 IP 计，同一目标只算一次 */
+export const likes = sqliteTable('likes', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  imageId: integer('image_id').notNull(),
+  voter: text('voter').notNull(),
+  createdAt: integer('created_at').notNull(),
+});
+
+/** 举报：待处理 / 已下架 / 已驳回 */
+export const reports = sqliteTable('reports', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  imageId: integer('image_id').notNull(),
+  reason: text('reason').notNull(),
+  detail: text('detail').notNull().default(''),
+  ip: text('ip').notNull().default(''),
+  status: text('status').notNull().default('pending'),
+  createdAt: integer('created_at').notNull(),
+  handledAt: integer('handled_at'),
+  handledBy: integer('handled_by'),
+});
+
+export type Like = typeof likes.$inferSelect;
+export type Report = typeof reports.$inferSelect;

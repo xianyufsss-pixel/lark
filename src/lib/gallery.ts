@@ -17,6 +17,9 @@ export type PublicPhoto = {
   thumb: string;
   author: { id: number; name: string } | null;
   album: { id: number; name: string } | null;
+  /** 由 decorateLikes 补上，列表渲染用 */
+  like_count?: number;
+  liked?: boolean;
 };
 
 const now = () => Date.now();

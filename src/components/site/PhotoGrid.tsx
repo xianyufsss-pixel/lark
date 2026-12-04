@@ -5,6 +5,7 @@ import { useState } from 'react';
 import type { PublicPhoto } from '@/lib/gallery';
 import { formatBytes } from '@/lib/utils';
 import { toast } from '@/lib/toast';
+import { LikeButton, ReportDialog } from './Social';
 
 type Props = {
   initial: PublicPhoto[];
@@ -103,6 +104,7 @@ export function PhotoGrid({ initial, total, q, sort = 'new', authorId, perPage =
 function PhotoCard({ photo }: { photo: PublicPhoto }) {
   const ratio = photo.width && photo.height ? photo.width / photo.height : 4 / 3;
   const ext = (photo.filename.split('.').pop() || '').toUpperCase();
+  const [reporting, setReporting] = useState(false);
 
   return (
     <div className="group relative mb-3 break-inside-avoid overflow-hidden rounded-lg bg-[#e9ecf1] ring-1 ring-black/[0.04]">
@@ -120,7 +122,7 @@ function PhotoCard({ photo }: { photo: PublicPhoto }) {
       {/* 常驻底部渐变：与兰空一致，图片上直接压信息 */}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/70 via-black/20 to-transparent transition group-hover:from-black/80" />
 
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 px-2.5 pb-2">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 pr-14 pl-2.5 pb-2">
         <div className="truncate text-[11.5px] font-medium leading-tight text-white drop-shadow-sm">
           {photo.filename}
         </div>
@@ -142,7 +144,29 @@ function PhotoCard({ photo }: { photo: PublicPhoto }) {
         >
           复制
         </button>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.preventDefault();
+            setReporting(true);
+          }}
+          className="rounded-md bg-black/45 px-1.5 py-1 text-[10px] text-white backdrop-blur transition hover:bg-black/65"
+        >
+          举报
+        </button>
       </div>
+
+      {/* 点赞：常驻右下角 */}
+      <div className="absolute bottom-1.5 right-1.5 rounded-full bg-black/30 backdrop-blur-sm">
+        <LikeButton
+          imageId={photo.id}
+          initialCount={photo.like_count ?? 0}
+          initialLiked={photo.liked ?? false}
+          compact
+        />
+      </div>
+
+      {reporting && <ReportDialog imageId={photo.id} onClose={() => setReporting(false)} />}
 
       {photo.author && (
         <Link

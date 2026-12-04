@@ -3,6 +3,8 @@ import { listPublicPhotos } from '@/lib/gallery';
 import { getSiteConfig } from '@/lib/settings';
 import { hit } from '@/lib/limits';
 import { apiError, apiOk, clientIp } from '@/lib/utils';
+import { getAuthFromRequest } from '@/lib/auth';
+import { decorateLikes, voterOf } from '@/lib/social';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -23,11 +25,14 @@ export async function GET(req: NextRequest) {
     authorId: Number(sp.get('author')) || undefined,
   });
 
+  const auth = await getAuthFromRequest(req);
+  const items = await decorateLikes(result.items, voterOf(auth?.user.id, req.headers));
+
   return NextResponse.json({
     status: 'success',
     message: 'successful',
     data: {
-      items: result.items,
+      items,
       total: result.total,
       has_more: result.hasMore,
     },

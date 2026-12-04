@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { and, eq } from 'drizzle-orm';
 import { db } from '@/lib/db';
@@ -10,6 +11,8 @@ import { formatBytes, formatDate } from '@/lib/utils';
 import { SiteHeader, SiteFooter } from '@/components/site/SiteHeader';
 import { PhotoActions } from '@/components/site/PhotoActions';
 import { PhotoGrid } from '@/components/site/PhotoGrid';
+import { LikeButton, ReportEntry } from '@/components/site/Social';
+import { decorateLikes, voterOf } from '@/lib/social';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,6 +47,7 @@ export default async function PhotoPage({ params }: { params: Promise<{ id: stri
     );
   }
 
+  const [decorated] = await decorateLikes([photo], voterOf(user?.id, await headers()));
   const related = await relatedPhotos(photo, 10);
 
   const info = [
@@ -128,6 +132,18 @@ export default async function PhotoPage({ params }: { params: Promise<{ id: stri
             )}
 
             <div className="rounded-2xl border border-line bg-surface p-4">
+              <div className="mb-3 flex items-center justify-between rounded-xl border border-line bg-[#fbfaf7] px-3 py-2">
+                <div className="flex items-center gap-1 text-[#e2566d]">
+                  <LikeButton
+                    imageId={photo.id}
+                    initialCount={decorated.like_count ?? 0}
+                    initialLiked={decorated.liked ?? false}
+                  />
+                  <span className="text-[11.5px] text-muted">喜欢</span>
+                </div>
+                <ReportEntry imageId={photo.id} />
+              </div>
+
               <PhotoActions
                 url={photo.url}
                 filename={photo.filename}

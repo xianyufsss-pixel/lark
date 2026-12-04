@@ -3,6 +3,8 @@ import { redirect } from 'next/navigation';
 import { getSessionUser } from '@/lib/auth';
 import { getSiteConfig } from '@/lib/settings';
 import { galleryStats, listPublicPhotos } from '@/lib/gallery';
+import { decorateLikes, voterOf } from '@/lib/social';
+import { headers } from 'next/headers';
 import { PhotoGrid } from '@/components/site/PhotoGrid';
 import { SiteFooter } from '@/components/site/SiteHeader';
 import { Logo } from '@/components/Logo';
@@ -22,10 +24,13 @@ export default async function ExplorePage({ searchParams }: { searchParams: Sear
   const q = sp.q?.trim() || '';
   const sort = sp.sort === 'random' ? 'random' : 'new';
 
-  const [stats, result] = await Promise.all([
+  const [stats, raw] = await Promise.all([
     galleryStats(),
     listPublicPhotos({ page: 1, perPage: 30, q: q || undefined, sort }),
   ]);
+
+  const items = await decorateLikes(raw.items, voterOf(user?.id, await headers()));
+  const result = { ...raw, items };
 
   const sortLink = (key: 'new' | 'random') =>
     `/explore?${new URLSearchParams({ ...(q ? { q } : {}), sort: key }).toString()}`;
