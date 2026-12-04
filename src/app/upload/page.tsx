@@ -6,30 +6,29 @@ import { images, storages } from '@/lib/db/schema';
 import { storageUrl } from '@/lib/drivers';
 import { getGuestConfig, guestUploadsToday, prepareGuest } from '@/lib/guest';
 import { getSiteConfig } from '@/lib/settings';
+import { getSessionUser } from '@/lib/auth';
 import { clientIpFromHeaders } from '@/lib/utils';
-import { Logo } from '@/components/Logo';
+import { SiteHeader, SiteFooter } from '@/components/site/SiteHeader';
 import { GuestUploader } from '@/components/GuestUploader';
 
 export const dynamic = 'force-dynamic';
 
-function Shell({ siteName, children }: { siteName: string; children: React.ReactNode }) {
+function Shell({
+  siteName,
+  signedIn,
+  exploreEnabled,
+  children,
+}: {
+  siteName: string;
+  signedIn: boolean;
+  exploreEnabled: boolean;
+  children: React.ReactNode;
+}) {
   return (
     <div className="min-h-dvh bg-canvas">
-      <header className="border-b border-line bg-[#faf9f6]/80 backdrop-blur">
-        <div className="mx-auto flex max-w-[1080px] items-center justify-between px-5 py-4">
-          <Link href="/" className="flex items-center gap-2.5">
-            <Logo className="h-7 w-7" />
-            <span className="text-[13.5px] font-semibold tracking-tight">{siteName}</span>
-          </Link>
-          <Link href="/login" className="btn-outline text-[12px]">
-            登录 / 注册
-          </Link>
-        </div>
-      </header>
+      <SiteHeader siteName={siteName} signedIn={signedIn} exploreEnabled={exploreEnabled} />
       <main className="mx-auto max-w-[1080px] px-5 py-9">{children}</main>
-      <footer className="pb-10 text-center text-[11px] text-muted">
-        由 {siteName} 提供存储服务
-      </footer>
+      <SiteFooter siteName={siteName} />
     </div>
   );
 }
@@ -37,10 +36,11 @@ function Shell({ siteName, children }: { siteName: string; children: React.React
 export default async function GuestUploadPage() {
   const site = await getSiteConfig();
   const config = await getGuestConfig();
+  const viewer = await getSessionUser();
 
   if (!config.enabled) {
     return (
-      <Shell siteName={site.siteName}>
+      <Shell siteName={site.siteName} signedIn={!!viewer} exploreEnabled={site.exploreEnabled}>
         <div className="mx-auto mt-20 max-w-[420px] text-center">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#f2f0ea] text-muted">
             <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -85,7 +85,7 @@ export default async function GuestUploadPage() {
   }
 
   return (
-    <Shell siteName={site.siteName}>
+    <Shell siteName={site.siteName} signedIn={!!viewer} exploreEnabled={site.exploreEnabled}>
       <GuestUploader
         captcha={config.captcha}
         dailyLimit={dailyLimit}

@@ -38,6 +38,8 @@ export type SiteConfig = {
   allowRegister: boolean;
   defaultRoleGroupId: number;
   guestUpload: boolean;
+  exploreEnabled: boolean;
+  homeShowcase: boolean;
   antiHotlink: AntiHotlink;
   watermark: WatermarkConfig;
 };
@@ -65,6 +67,8 @@ const DEFAULTS: Record<string, string> = {
   guest_captcha: '0',
   guest_gallery: '1',
   guest_group_id: '0',
+  explore_enabled: '1',
+  home_showcase: '1',
   anti_hotlink: JSON.stringify(DEFAULT_ANTI_HOTLINK),
   watermark: JSON.stringify(DEFAULT_WATERMARK),
 };
@@ -120,6 +124,8 @@ export async function getSiteConfig(): Promise<SiteConfig> {
     allowRegister: map.allow_register === '1',
     defaultRoleGroupId: Number(map.default_role_group) || 1,
     guestUpload: map.guest_upload === '1',
+    exploreEnabled: map.explore_enabled !== '0',
+    homeShowcase: map.home_showcase !== '0',
     antiHotlink: parseJSON(map.anti_hotlink, DEFAULT_ANTI_HOTLINK),
     watermark: parseJSON(map.watermark, DEFAULT_WATERMARK),
   };

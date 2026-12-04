@@ -15,6 +15,8 @@ type Config = {
   guest_captcha: boolean;
   guest_gallery: boolean;
   guest_group_id: number;
+  explore_enabled: boolean;
+  home_showcase: boolean;
   anti_hotlink: { enabled: boolean; allowEmpty: boolean; domains: string[] };
   watermark: {
     enabled: boolean;
@@ -64,6 +66,8 @@ function parse(raw: Record<string, string>): Config {
     guest_captcha: raw.guest_captcha === '1',
     guest_gallery: raw.guest_gallery === '1',
     guest_group_id: Number(raw.guest_group_id) || 0,
+    explore_enabled: raw.explore_enabled !== '0',
+    home_showcase: raw.home_showcase !== '0',
     anti_hotlink: safe(raw.anti_hotlink, { enabled: false, allowEmpty: true, domains: [] }),
     watermark: safe(raw.watermark, {
       enabled: false,
@@ -189,6 +193,22 @@ export function SettingsPanel() {
             label="开放注册"
             description="关闭后 /register 与注册接口都会拒绝新用户"
           />
+          <Toggle
+            checked={config.explore_enabled}
+            onChange={(v) =>
+              setConfig({ ...config, explore_enabled: v, home_showcase: v ? config.home_showcase : false })
+            }
+            label="开放图片广场"
+            description="未登录也能浏览公开图片（/explore）。关闭后广场入口与页面都不可用"
+          />
+          {config.explore_enabled && (
+            <Toggle
+              checked={config.home_showcase}
+              onChange={(v) => setConfig({ ...config, home_showcase: v })}
+              label="首页展示最新上传"
+              description="在未登录首页底部展示 12 张公开图片"
+            />
+          )}
           <div className="flex items-center justify-between gap-4 py-2">
             <div>
               <div className="text-[12.5px] font-medium">默认角色组</div>

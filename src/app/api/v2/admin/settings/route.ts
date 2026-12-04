@@ -52,6 +52,8 @@ export async function PUT(req: NextRequest) {
   if (body.guest_upload !== undefined) patch.guest_upload = body.guest_upload ? '1' : '0';
   if (body.guest_captcha !== undefined) patch.guest_captcha = body.guest_captcha ? '1' : '0';
   if (body.guest_gallery !== undefined) patch.guest_gallery = body.guest_gallery ? '1' : '0';
+  if (body.explore_enabled !== undefined) patch.explore_enabled = body.explore_enabled ? '1' : '0';
+  if (body.home_showcase !== undefined) patch.home_showcase = body.home_showcase ? '1' : '0';
   if (body.guest_group_id !== undefined) {
     const id = Number(body.guest_group_id) || 0;
     if (id > 0) {
