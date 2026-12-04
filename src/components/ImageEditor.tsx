@@ -185,112 +185,94 @@ export function ImageEditor({ file, onCancel, onApply }: Props) {
   const outSize = dim.w > 0 ? `${Math.round(crop.w * dim.w)} × ${Math.round(crop.h * dim.h)}` : '—';
 
   return (
-    <div
-      className="fixed inset-0 z-[120] flex items-center justify-center p-4"
-      style={{ background: '#0c0e15' }}
-      onClick={onCancel}
-    >
-      <div
-        className="animate-fade w-full max-w-[640px] overflow-hidden rounded-2xl border border-line shadow-2xl"
-        style={{ backgroundColor: '#ffffff' }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b border-line-soft px-4 py-3">
-          <div className="min-w-0">
-            <div className="truncate text-[13px] font-medium">裁剪与旋转</div>
-            <div className="mt-0.5 truncate text-[11px] text-muted">
-              {file.name} · {dim.w}×{dim.h} → {outSize}
-            </div>
+    <div className="fixed inset-0 z-[120] flex flex-col bg-white">
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line-soft px-5 py-3">
+        <div className="min-w-0">
+          <div className="truncate text-[13px] font-medium">裁剪与旋转</div>
+          <div className="mt-0.5 truncate text-[11px] text-muted">
+            {file.name} · {dim.w}×{dim.h} → {outSize}
           </div>
-          <button onClick={onCancel} className="rounded-lg p-1.5 text-muted hover:bg-black/5 hover:text-ink" aria-label="关闭">
-            <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.6">
-              <path d="M4 4l8 8M12 4l-8 8" strokeLinecap="round" />
-            </svg>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <button onClick={onCancel} className="btn-outline h-8 px-3 text-[12px]">
+            取消
+          </button>
+          <button onClick={apply} disabled={busy || dim.w === 0} className="btn-primary h-8 px-3.5 text-[12px]">
+            {busy ? '处理中…' : '应用到上传'}
           </button>
         </div>
+      </div>
 
-        <div className="flex items-center justify-center bg-[#0f1117] p-4" style={{ minHeight: 240 }}>
-          <div className="relative select-none" style={{ width: dispW, height: dispH }}>
-            <canvas ref={previewRef} className="block h-full w-full" style={{ width: dispW, height: dispH }} />
-            {dim.w > 0 && (
-              <>
+      <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-[#0f1117] p-6">
+        <div className="relative select-none" style={{ width: dispW, height: dispH }}>
+          <canvas ref={previewRef} className="block" style={{ width: dispW, height: dispH }} />
+          {dim.w > 0 && (
+            <>
+              <div
+                className="absolute cursor-move"
+                style={{
+                  left: crop.x * dispW,
+                  top: crop.y * dispH,
+                  width: Math.max(1, crop.w * dispW),
+                  height: Math.max(1, crop.h * dispH),
+                  boxShadow: '0 0 0 9999px rgba(0,0,0,0.55)',
+                  outline: '1px solid rgba(255,255,255,0.9)',
+                }}
+                onPointerDown={startDrag('move')}
+              >
+                <div className="pointer-events-none absolute left-1/3 top-0 h-full w-px bg-white/25" />
+                <div className="pointer-events-none absolute left-2/3 top-0 h-full w-px bg-white/25" />
+                <div className="pointer-events-none absolute left-0 top-1/3 h-px w-full bg-white/25" />
+                <div className="pointer-events-none absolute left-0 top-2/3 h-px w-full bg-white/25" />
+              </div>
+              {(['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
                 <div
-                  className="absolute cursor-move"
+                  key={corner}
+                  onPointerDown={startDrag(corner)}
+                  className="absolute h-3 w-3 rounded-sm border border-white bg-white/90"
                   style={{
-                    left: crop.x * dispW,
-                    top: crop.y * dispH,
-                    width: Math.max(1, crop.w * dispW),
-                    height: Math.max(1, crop.h * dispH),
-                    boxShadow: '0 0 0 9999px rgba(0,0,0,0.55)',
-                    outline: '1px solid rgba(255,255,255,0.9)',
+                    left: `calc(${(corner.includes('w') ? crop.x : crop.x + crop.w) * 100}% - 6px)`,
+                    top: `calc(${(corner.includes('n') ? crop.y : crop.y + crop.h) * 100}% - 6px)`,
+                    cursor: corner === 'nw' || corner === 'se' ? 'nwse-resize' : 'nesw-resize',
                   }}
-                  onPointerDown={startDrag('move')}
-                >
-                  <div className="pointer-events-none absolute left-1/3 top-0 h-full w-px bg-white/25" />
-                  <div className="pointer-events-none absolute left-2/3 top-0 h-full w-px bg-white/25" />
-                  <div className="pointer-events-none absolute left-0 top-1/3 h-px w-full bg-white/25" />
-                  <div className="pointer-events-none absolute left-0 top-2/3 h-px w-full bg-white/25" />
-                </div>
-                {(['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
-                  <div
-                    key={corner}
-                    onPointerDown={startDrag(corner)}
-                    className="absolute h-3 w-3 cursor-nwse-resize rounded-sm border border-white bg-white/90"
-                    style={{
-                      left: `calc(${(corner.includes('w') ? crop.x : crop.x + crop.w) * 100}% - 6px)`,
-                      top: `calc(${(corner.includes('n') ? crop.y : crop.y + crop.h) * 100}% - 6px)`,
-                      cursor: corner === 'nw' || corner === 'se' ? 'nwse-resize' : 'nesw-resize',
-                    }}
-                  />
-                ))}
-              </>
-            )}
-          </div>
-        </div>
-
-        <div className="space-y-3 px-4 py-3.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <button onClick={() => rotate(-1)} className="btn-outline h-8 px-2.5 text-[11.5px]">
-              向左转
-            </button>
-            <button onClick={() => rotate(1)} className="btn-outline h-8 px-2.5 text-[11.5px]">
-              向右转
-            </button>
-            <button onClick={() => preset(1)} className="btn-outline h-8 px-2.5 text-[11.5px]">
-              方形
-            </button>
-            <button onClick={() => preset(4 / 3)} className="btn-outline h-8 px-2.5 text-[11.5px]">
-              4:3
-            </button>
-            <button onClick={() => preset(16 / 9)} className="btn-outline h-8 px-2.5 text-[11.5px]">
-              16:9
-            </button>
-            <button onClick={() => preset(null)} className="btn-ghost h-8 px-2.5 text-[11.5px]">
-              全图
-            </button>
-          </div>
-
-          {animated && (
-            <p className="rounded-lg bg-[#fdf6e9] px-3 py-2 text-[11px] leading-relaxed text-[#8a6a2f]">
-              这是一张动图，编辑后会被导出成静态图片，动效会丢失。
-            </p>
+                />
+              ))}
+            </>
           )}
-          {error && <p className="text-[11.5px] text-danger">{error}</p>}
-
-          <div className="flex items-center justify-between gap-3 border-t border-line-soft pt-3">
-            <span className="text-[11px] text-muted">
-              {isFull ? '未裁剪，仅按当前方向导出' : `裁剪区域 ${outSize} 像素`}
-            </span>
-            <div className="flex gap-2">
-              <button onClick={onCancel} className="btn-outline h-9 px-3.5 text-[12px]">
-                取消
-              </button>
-              <button onClick={apply} disabled={busy || dim.w === 0} className="btn-primary h-9 px-3.5 text-[12px]">
-                {busy ? '处理中…' : '应用到上传'}
-              </button>
-            </div>
-          </div>
         </div>
+      </div>
+
+      <div className="shrink-0 space-y-2.5 border-t border-line-soft px-5 py-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <button onClick={() => rotate(-1)} className="btn-outline h-8 px-2.5 text-[11.5px]">
+            向左转
+          </button>
+          <button onClick={() => rotate(1)} className="btn-outline h-8 px-2.5 text-[11.5px]">
+            向右转
+          </button>
+          <span className="mx-1 h-4 w-px bg-line" />
+          <button onClick={() => preset(1)} className="btn-outline h-8 px-2.5 text-[11.5px]">
+            方形
+          </button>
+          <button onClick={() => preset(4 / 3)} className="btn-outline h-8 px-2.5 text-[11.5px]">
+            4:3
+          </button>
+          <button onClick={() => preset(16 / 9)} className="btn-outline h-8 px-2.5 text-[11.5px]">
+            16:9
+          </button>
+          <button onClick={() => preset(null)} className="btn-ghost h-8 px-2.5 text-[11.5px]">
+            全图
+          </button>
+          <span className="ml-auto text-[11px] text-muted">
+            {isFull ? '未裁剪，仅按当前方向导出' : `裁剪区域 ${outSize} 像素`}
+          </span>
+        </div>
+        {animated && (
+          <p className="rounded-lg bg-[#fdf6e9] px-3 py-2 text-[11px] leading-relaxed text-[#8a6a2f]">
+            这是一张动图，编辑后会被导出成静态图片，动效会丢失。
+          </p>
+        )}
+        {error && <p className="text-[11.5px] text-danger">{error}</p>}
       </div>
     </div>
   );
