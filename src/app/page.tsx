@@ -13,8 +13,11 @@ import { PhotoGrid } from '@/components/site/PhotoGrid';
 export const dynamic = 'force-dynamic';
 
 export default async function HomePage() {
-  const user = await getSessionUser();
+  // 只有真实登录才跳控制台；演示模式的兜底身份仍停留在公开首页
+  const user = await getSessionUser(false);
   if (user) redirect('/dashboard');
+  // 顶栏按「是否可用控制台」显示按钮，演示环境下显示「控制台」而非「登录」
+  const viewer = await getSessionUser();
 
   const site = await getSiteConfig();
   const guest = await getGuestConfig();
@@ -42,7 +45,7 @@ export default async function HomePage() {
 
   return (
     <div className="min-h-dvh bg-canvas">
-      <SiteHeader siteName={site.siteName} exploreEnabled={site.exploreEnabled} />
+      <SiteHeader siteName={site.siteName} signedIn={!!viewer} exploreEnabled={site.exploreEnabled} />
 
       <main>
         {/* Hero */}

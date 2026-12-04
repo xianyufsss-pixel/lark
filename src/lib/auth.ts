@@ -86,14 +86,19 @@ export async function getAuthFromRequest(req: NextRequest): Promise<AuthContext 
 }
 
 /** 服务端组件里读取当前用户 */
-export async function getSessionUser(): Promise<User | null> {
+/**
+ * 读取当前会话用户。
+ * allowDemo=false 时忽略演示模式的兜底身份，用于判断「访问者是否真的登录过」，
+ * 比如首页：演示环境也要能把公开首页展示出来，而不是直接跳控制台。
+ */
+export async function getSessionUser(allowDemo = true): Promise<User | null> {
   const store = await cookies();
   const payload = verifySession(store.get(SESSION_COOKIE)?.value);
   if (payload) {
     const user = await userById(payload.uid);
     if (user && isActive(user)) return user;
   }
-  return demoUser();
+  return allowDemo ? demoUser() : null;
 }
 
 export function createSessionCookie(userId: number) {
