@@ -12,8 +12,17 @@ export const roleGroups = sqliteTable('role_groups', {
   allowedExt: text('allowed_ext').notNull().default('jpg,jpeg,png,gif,webp,avif'),
   /** 每分钟上传次数，0 表示不限 */
   ratePerMin: integer('rate_per_min').notNull().default(0),
+  /** 每小时上传次数，0 表示不限 */
+  ratePerHour: integer('rate_per_hour').notNull().default(0),
   /** 每日上传次数，0 表示不限 */
   ratePerDay: integer('rate_per_day').notNull().default(0),
+  /** 同一账号同时进行的上传数，0 表示不限 */
+  maxConcurrent: integer('max_concurrent').notNull().default(0),
+  /** 图片尺寸限制，0 表示不限 */
+  minWidth: integer('min_width').notNull().default(0),
+  maxWidth: integer('max_width').notNull().default(0),
+  minHeight: integer('min_height').notNull().default(0),
+  maxHeight: integer('max_height').notNull().default(0),
   /** 是否允许未登录上传 */
   allowGuest: integer('allow_guest').notNull().default(0),
   /** 图片保留天数，0 表示永久；仅对修改后新上传的图片生效 */

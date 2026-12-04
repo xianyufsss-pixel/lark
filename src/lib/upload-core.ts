@@ -89,6 +89,23 @@ export async function storeImage(input: UploadInput): Promise<UploadOutcome> {
     return { ok: false, message: err instanceof Error ? err.message : '图片解析失败' };
   }
 
+  // 角色组可以限制尺寸，避免超小图标或超大长图占用存储
+  if (group) {
+    const { width: w, height: h } = probe;
+    if (group.minWidth > 0 && w < group.minWidth) {
+      return { ok: false, message: `图片宽度不能小于 ${group.minWidth}px（当前 ${w}px）` };
+    }
+    if (group.maxWidth > 0 && w > group.maxWidth) {
+      return { ok: false, message: `图片宽度不能超过 ${group.maxWidth}px（当前 ${w}px）` };
+    }
+    if (group.minHeight > 0 && h < group.minHeight) {
+      return { ok: false, message: `图片高度不能小于 ${group.minHeight}px（当前 ${h}px）` };
+    }
+    if (group.maxHeight > 0 && h > group.maxHeight) {
+      return { ok: false, message: `图片高度不能超过 ${group.maxHeight}px（当前 ${h}px）` };
+    }
+  }
+
   const ext = probe.format === 'jpeg' ? 'jpg' : probe.format;
   const mimetype = MIME_BY_EXT[ext] || file.type || 'application/octet-stream';
 

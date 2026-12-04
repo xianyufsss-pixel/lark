@@ -31,3 +31,27 @@ export function hit(key: string, limitPerMin: number): { ok: boolean; retryAfter
   buckets.set(key, arr);
   return { ok: true, retryAfter: 0 };
 }
+
+/* ---------------- 并发槽：同一账号同时进行的上传数 ---------------- */
+
+const inflight = new Map<string, number>();
+
+export function acquireSlot(key: string, limit: number) {
+  if (!limit || limit <= 0) return { ok: true, release: () => {} };
+
+  const current = inflight.get(key) ?? 0;
+  if (current >= limit) return { ok: false, release: () => {} };
+
+  inflight.set(key, current + 1);
+  let released = false;
+  return {
+    ok: true,
+    release: () => {
+      if (released) return;
+      released = true;
+      const next = (inflight.get(key) ?? 1) - 1;
+      if (next <= 0) inflight.delete(key);
+      else inflight.set(key, next);
+    },
+  };
+}

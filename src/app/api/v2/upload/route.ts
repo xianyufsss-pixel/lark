@@ -4,7 +4,8 @@ import { db } from '@/lib/db';
 import { albums, auditLogs, images, users } from '@/lib/db/schema';
 import { getAuthFromRequest } from '@/lib/auth';
 import { getRoleGroup } from '@/lib/roles';
-import { hit } from '@/lib/limits';
+import { acquireSlot, hit } from '@/lib/limits';
+import { countRecentByUser } from '@/lib/audit';
 import { apiOk, apiError, requestOrigin } from '@/lib/utils';
 import { serializeImage } from '@/lib/serialize';
 import { storeImage } from '@/lib/upload-core';
@@ -29,6 +30,13 @@ export async function POST(req: NextRequest) {
   const rate = hit(`upload:${user.id}`, group?.ratePerMin ?? 60);
   if (!rate.ok) {
     return apiError(`上传过于频繁，请 ${rate.retryAfter} 秒后重试`);
+  }
+
+  if (group?.ratePerHour && group.ratePerHour > 0) {
+    const used = countRecentByUser('upload', user.id, Date.now() - 3600_000);
+    if (used >= group.ratePerHour) {
+      return apiError(`已达到每小时上传上限（${group.ratePerHour} 张），请稍后再试`, 429);
+    }
   }
 
   if (group?.ratePerDay && group.ratePerDay > 0) {
@@ -67,15 +75,25 @@ export async function POST(req: NextRequest) {
 
   const requestedStorage = Number(form.get('storage_id')) || null;
   const publicRaw = form.get('is_public');
-  const result = await storeImage({
-    user,
-    group,
-    file,
-    albumId,
-    storageId: requestedStorage,
-    isPublic: publicRaw === null ? undefined : String(publicRaw) !== '0',
-    tags: String(form.get('tags') ?? ''),
-  });
+  const slot = acquireSlot(`upload:${user.id}`, group?.maxConcurrent ?? 0);
+  if (!slot.ok) {
+    return apiError('同时处理的上传过多，请等上一张完成', 429);
+  }
+
+  let result;
+  try {
+    result = await storeImage({
+      user,
+      group,
+      file,
+      albumId,
+      storageId: requestedStorage,
+      isPublic: publicRaw === null ? undefined : String(publicRaw) !== '0',
+      tags: String(form.get('tags') ?? ''),
+    });
+  } finally {
+    slot.release();
+  }
 
   if (!result.ok) return apiError(result.message);
 

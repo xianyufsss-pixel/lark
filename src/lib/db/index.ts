@@ -221,6 +221,12 @@ function migrate(sqlite: Database.Database) {
   addColumn('images', 'expires_at', 'expires_at INTEGER');
   addColumn('users', 'last_login_at', 'last_login_at INTEGER');
   addColumn('users', 'avatar', 'avatar TEXT');
+  addColumn('role_groups', 'rate_per_hour', 'rate_per_hour INTEGER NOT NULL DEFAULT 0');
+  addColumn('role_groups', 'max_concurrent', 'max_concurrent INTEGER NOT NULL DEFAULT 0');
+  addColumn('role_groups', 'min_width', 'min_width INTEGER NOT NULL DEFAULT 0');
+  addColumn('role_groups', 'max_width', 'max_width INTEGER NOT NULL DEFAULT 0');
+  addColumn('role_groups', 'min_height', 'min_height INTEGER NOT NULL DEFAULT 0');
+  addColumn('role_groups', 'max_height', 'max_height INTEGER NOT NULL DEFAULT 0');
   addColumn('users', 'is_guest', 'is_guest INTEGER NOT NULL DEFAULT 0');
 
   sqlite.exec('CREATE INDEX IF NOT EXISTS idx_images_expires ON images(expires_at)');

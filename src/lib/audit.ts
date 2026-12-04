@@ -52,3 +52,17 @@ export function countRecent(action: string, ip: string, since: number) {
     return 0;
   }
 }
+
+/** 统计某用户在某时间窗内的某类动作次数 */
+export function countRecentByUser(action: string, userId: number, since: number) {
+  try {
+    const [row] = db
+      .select({ c: sql<number>`count(*)` })
+      .from(auditLogs)
+      .where(and(eq(auditLogs.action, action), eq(auditLogs.userId, userId), gte(auditLogs.createdAt, since)))
+      .all();
+    return Number(row?.c ?? 0);
+  } catch {
+    return 0;
+  }
+}

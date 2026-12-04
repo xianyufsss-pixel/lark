@@ -32,7 +32,13 @@ export async function GET(req: NextRequest) {
       max_file_size: g.maxFileSize,
       allowed_ext: g.allowedExt,
       rate_per_min: g.ratePerMin,
+      rate_per_hour: g.ratePerHour,
       rate_per_day: g.ratePerDay,
+      max_concurrent: g.maxConcurrent,
+      min_width: g.minWidth,
+      max_width: g.maxWidth,
+      min_height: g.minHeight,
+      max_height: g.maxHeight,
       allow_guest: !!g.allowGuest,
       retention_days: g.retentionDays,
       permissions: groupPermissions(g),
@@ -48,7 +54,13 @@ type GroupBody = {
   max_file_size?: number;
   allowed_ext?: string;
   rate_per_min?: number;
+  rate_per_hour?: number;
   rate_per_day?: number;
+  max_concurrent?: number;
+  min_width?: number;
+  max_width?: number;
+  min_height?: number;
+  max_height?: number;
   allow_guest?: boolean;
   retention_days?: number;
   permissions?: { allow_public?: boolean; allow_album_password?: boolean; allow_original_download?: boolean };
@@ -91,7 +103,13 @@ export async function POST(req: NextRequest) {
       maxFileSize: Math.max(0, Number(body.max_file_size) || 0),
       allowedExt: (body.allowed_ext || 'jpg,jpeg,png,gif,webp,avif').trim(),
       ratePerMin: Math.max(0, Number(body.rate_per_min) || 0),
+      ratePerHour: Math.max(0, Number(body.rate_per_hour) || 0),
       ratePerDay: Math.max(0, Number(body.rate_per_day) || 0),
+      maxConcurrent: Math.max(0, Number(body.max_concurrent) || 0),
+      minWidth: Math.max(0, Number(body.min_width) || 0),
+      maxWidth: Math.max(0, Number(body.max_width) || 0),
+      minHeight: Math.max(0, Number(body.min_height) || 0),
+      maxHeight: Math.max(0, Number(body.max_height) || 0),
       allowGuest: body.allow_guest ? 1 : 0,
       retentionDays: Math.max(0, Number(body.retention_days) || 0),
       permissions: serializePermissions(body.permissions),
@@ -121,7 +139,13 @@ export async function PATCH(req: NextRequest) {
   if (body.max_file_size !== undefined) patch.maxFileSize = Math.max(0, Number(body.max_file_size) || 0);
   if (body.allowed_ext !== undefined) patch.allowedExt = body.allowed_ext.trim();
   if (body.rate_per_min !== undefined) patch.ratePerMin = Math.max(0, Number(body.rate_per_min) || 0);
+  if (body.rate_per_hour !== undefined) patch.ratePerHour = Math.max(0, Number(body.rate_per_hour) || 0);
   if (body.rate_per_day !== undefined) patch.ratePerDay = Math.max(0, Number(body.rate_per_day) || 0);
+  if (body.max_concurrent !== undefined) patch.maxConcurrent = Math.max(0, Number(body.max_concurrent) || 0);
+  if (body.min_width !== undefined) patch.minWidth = Math.max(0, Number(body.min_width) || 0);
+  if (body.max_width !== undefined) patch.maxWidth = Math.max(0, Number(body.max_width) || 0);
+  if (body.min_height !== undefined) patch.minHeight = Math.max(0, Number(body.min_height) || 0);
+  if (body.max_height !== undefined) patch.maxHeight = Math.max(0, Number(body.max_height) || 0);
   if (body.allow_guest !== undefined) patch.allowGuest = body.allow_guest ? 1 : 0;
   if (body.retention_days !== undefined) patch.retentionDays = Math.max(0, Number(body.retention_days) || 0);
   if (body.permissions !== undefined) patch.permissions = serializePermissions(body.permissions);

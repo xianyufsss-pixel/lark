@@ -13,7 +13,13 @@ type Group = {
   max_file_size: number;
   allowed_ext: string;
   rate_per_min: number;
+  rate_per_hour: number;
   rate_per_day: number;
+  max_concurrent: number;
+  min_width: number;
+  max_width: number;
+  min_height: number;
+  max_height: number;
   allow_guest: boolean;
   retention_days: number;
   permissions: { allow_public: boolean; allow_album_password: boolean; allow_original_download: boolean };
@@ -33,7 +39,13 @@ const BLANK: Group = {
   max_file_size: 10 * MB,
   allowed_ext: 'jpg,jpeg,png,gif,webp,avif',
   rate_per_min: 60,
+  rate_per_hour: 0,
   rate_per_day: 0,
+  max_concurrent: 0,
+  min_width: 0,
+  max_width: 0,
+  min_height: 0,
+  max_height: 0,
   allow_guest: false,
   retention_days: 0,
   permissions: { allow_public: true, allow_album_password: true, allow_original_download: true },
@@ -137,6 +149,7 @@ export function GroupsPanel() {
                       <span>容量 {g.max_capacity ? formatBytes(g.max_capacity) : '不限'}</span>
                       <span>单文件 {g.max_file_size ? formatBytes(g.max_file_size) : '不限'}</span>
                       <span>频率 {g.rate_per_min ? `${g.rate_per_min}/分` : '不限'}</span>
+                      <span>每小时 {g.rate_per_hour ? `${g.rate_per_hour} 张` : '不限'}</span>
                       <span>每日 {g.rate_per_day ? `${g.rate_per_day} 张` : '不限'}</span>
                       <span>格式 {g.allowed_ext}</span>
                       <span>
@@ -231,12 +244,69 @@ export function GroupsPanel() {
                   className="input"
                 />
               </Field>
+              <Field label="每小时上传次数" hint="0 表示不限">
+                <input
+                  type="number"
+                  min={0}
+                  value={editing.rate_per_hour}
+                  onChange={(e) => set({ rate_per_hour: Math.max(0, Number(e.target.value) || 0) })}
+                  className="input"
+                />
+              </Field>
+              <Field label="同时上传数" hint="0 表示不限；超出会直接拒绝，避免占满内存">
+                <input
+                  type="number"
+                  min={0}
+                  value={editing.max_concurrent}
+                  onChange={(e) => set({ max_concurrent: Math.max(0, Number(e.target.value) || 0) })}
+                  className="input"
+                />
+              </Field>
               <Field label="图片保留天数" hint="0 表示永久；只对之后新上传的图片生效">
                 <input
                   type="number"
                   min={0}
                   value={editing.retention_days}
                   onChange={(e) => set({ retention_days: Math.max(0, Number(e.target.value) || 0) })}
+                  className="input"
+                />
+              </Field>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-4">
+              <Field label="最小宽度" hint="px，0 不限">
+                <input
+                  type="number"
+                  min={0}
+                  value={editing.min_width}
+                  onChange={(e) => set({ min_width: Math.max(0, Number(e.target.value) || 0) })}
+                  className="input"
+                />
+              </Field>
+              <Field label="最大宽度" hint="px，0 不限">
+                <input
+                  type="number"
+                  min={0}
+                  value={editing.max_width}
+                  onChange={(e) => set({ max_width: Math.max(0, Number(e.target.value) || 0) })}
+                  className="input"
+                />
+              </Field>
+              <Field label="最小高度" hint="px，0 不限">
+                <input
+                  type="number"
+                  min={0}
+                  value={editing.min_height}
+                  onChange={(e) => set({ min_height: Math.max(0, Number(e.target.value) || 0) })}
+                  className="input"
+                />
+              </Field>
+              <Field label="最大高度" hint="px，0 不限">
+                <input
+                  type="number"
+                  min={0}
+                  value={editing.max_height}
+                  onChange={(e) => set({ max_height: Math.max(0, Number(e.target.value) || 0) })}
                   className="input"
                 />
               </Field>
