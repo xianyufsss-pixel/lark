@@ -17,6 +17,15 @@ type Config = {
   guest_group_id: number;
   explore_enabled: boolean;
   home_showcase: boolean;
+  email_verify: boolean;
+  smtp_host: string;
+  smtp_port: number;
+  smtp_user: string;
+  smtp_pass: string;
+  smtp_pass_set: string;
+  smtp_secure: boolean;
+  mail_from: string;
+  mail_from_name: string;
   anti_hotlink: { enabled: boolean; allowEmpty: boolean; domains: string[] };
   watermark: {
     enabled: boolean;
@@ -68,6 +77,15 @@ function parse(raw: Record<string, string>): Config {
     guest_group_id: Number(raw.guest_group_id) || 0,
     explore_enabled: raw.explore_enabled !== '0',
     home_showcase: raw.home_showcase !== '0',
+    email_verify: raw.email_verify === '1',
+    smtp_host: raw.smtp_host || '',
+    smtp_port: Number(raw.smtp_port) || 465,
+    smtp_user: raw.smtp_user || '',
+    smtp_pass: '',
+    smtp_pass_set: raw.smtp_pass_set || '0',
+    smtp_secure: raw.smtp_secure !== '0',
+    mail_from: raw.mail_from || '',
+    mail_from_name: raw.mail_from_name || '',
     anti_hotlink: safe(raw.anti_hotlink, { enabled: false, allowEmpty: true, domains: [] }),
     watermark: safe(raw.watermark, {
       enabled: false,
@@ -107,6 +125,27 @@ export function SettingsPanel() {
       if (gRes.status === 'success') setGroups(gRes.data);
     })();
   }, []);
+
+  const [testing, setTesting] = useState(false);
+  const [testTo, setTestTo] = useState('');
+
+  async function sendTest() {
+    setTesting(true);
+    try {
+      const res = await fetch('/api/v2/admin/mail-test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to: testTo.trim() }),
+      });
+      const json = await res.json();
+      if (!res.ok || json.status === 'error') throw new Error(json.message || '发送失败');
+      toast(`测试邮件已发往 ${json.data.to}`);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '发送失败', 'error');
+    } finally {
+      setTesting(false);
+    }
+  }
 
   async function save() {
     if (!config) return;
@@ -360,6 +399,102 @@ export function SettingsPanel() {
             </Field>
           </>
         )}
+      </Section>
+
+      <Section
+        title="邮件与验证"
+        description="找回密码、邮箱验证都依赖 SMTP。未配置时，用户忘记密码只能由管理员手动重置。"
+      >
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="SMTP 主机" hint="例如 smtp.qq.com、smtp.gmail.com">
+            <input
+              className="input h-9"
+              value={config.smtp_host}
+              onChange={(e) => setConfig({ ...config, smtp_host: e.target.value })}
+              placeholder="smtp.example.com"
+            />
+          </Field>
+          <Field label="端口">
+            <input
+              className="input h-9"
+              type="number"
+              value={config.smtp_port}
+              onChange={(e) => setConfig({ ...config, smtp_port: Number(e.target.value) })}
+              placeholder="465"
+            />
+          </Field>
+          <Field label="账号">
+            <input
+              className="input h-9"
+              value={config.smtp_user}
+              onChange={(e) => setConfig({ ...config, smtp_user: e.target.value })}
+              placeholder="noreply@example.com"
+              autoComplete="off"
+            />
+          </Field>
+          <Field
+            label="密码 / 授权码"
+            hint={config.smtp_pass_set === '1' ? '已保存，留空表示不修改' : '多数邮箱需要填授权码而非登录密码'}
+          >
+            <input
+              className="input h-9"
+              type="password"
+              value={config.smtp_pass}
+              onChange={(e) => setConfig({ ...config, smtp_pass: e.target.value })}
+              placeholder={config.smtp_pass_set === '1' ? '••••••••' : '授权码'}
+              autoComplete="new-password"
+            />
+          </Field>
+          <Field label="发件地址" hint="留空则使用上面的账号">
+            <input
+              className="input h-9"
+              value={config.mail_from}
+              onChange={(e) => setConfig({ ...config, mail_from: e.target.value })}
+              placeholder="noreply@example.com"
+            />
+          </Field>
+          <Field label="发件人名称">
+            <input
+              className="input h-9"
+              value={config.mail_from_name}
+              onChange={(e) => setConfig({ ...config, mail_from_name: e.target.value })}
+              placeholder={config.site_name}
+            />
+          </Field>
+        </div>
+
+        <div className="mt-3">
+          <Toggle
+            checked={config.smtp_secure}
+            onChange={(v) => setConfig({ ...config, smtp_secure: v })}
+            label="使用 SSL/TLS"
+            description="465 端口一般开启；587 端口通常是 STARTTLS，关闭此项"
+          />
+          <Toggle
+            checked={config.email_verify}
+            onChange={(v) => setConfig({ ...config, email_verify: v })}
+            label="注册需要邮箱验证码"
+            description="开启后新用户必须先收到验证码才能完成注册"
+          />
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-line-soft bg-[#fbfaf7] px-3 py-2.5">
+          <span className="text-[11.5px] text-muted">先保存配置，再发一封测试邮件确认可用</span>
+          <input
+            value={testTo}
+            onChange={(e) => setTestTo(e.target.value)}
+            placeholder="收件邮箱，留空发给自己"
+            className="ml-auto h-8 w-[190px] rounded-lg border border-line bg-surface px-2.5 text-[12px] outline-none focus:border-accent/50"
+          />
+          <button
+            type="button"
+            onClick={() => void sendTest()}
+            disabled={testing}
+            className="btn-outline h-8 px-3 text-[11.5px] disabled:opacity-50"
+          >
+            {testing ? '发送中…' : '发送测试'}
+          </button>
+        </div>
       </Section>
 
       <Section title="水印" description="上传时合成到图片上。GIF 会自动跳过以保留动画；处理失败会回退为原图，不影响上传。">

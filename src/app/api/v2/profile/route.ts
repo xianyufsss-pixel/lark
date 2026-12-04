@@ -22,6 +22,7 @@ export async function PATCH(req: NextRequest) {
 
   const body = (await req.json().catch(() => ({}))) as {
     name?: string;
+    avatar?: string;
     old_password?: string;
     new_password?: string;
   };
@@ -34,8 +35,16 @@ export async function PATCH(req: NextRequest) {
     patch.name = name.slice(0, 40);
   }
 
+  if (body.avatar !== undefined) {
+    const avatar = String(body.avatar).trim();
+    if (avatar && !/^https?:\/\//i.test(avatar) && !avatar.startsWith('/')) {
+      return apiError('头像地址需要是 http(s) 链接或站内路径', 422);
+    }
+    patch.avatar = avatar ? avatar.slice(0, 500) : null;
+  }
+
   if (body.new_password) {
-    if (body.new_password.length < 6) return apiError('新密码至少 6 位', 422);
+    if (body.new_password.length < 8) return apiError('新密码至少 8 位', 422);
     if (!body.old_password || !verifyPassword(body.old_password, auth.user.password)) {
       return apiError('当前密码不正确', 403);
     }

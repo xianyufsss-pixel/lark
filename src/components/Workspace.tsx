@@ -7,6 +7,7 @@ export type Profile = {
   id: number;
   name: string;
   email: string;
+  avatar: string;
   is_admin: boolean;
   capacity_used: number;
   capacity_max: number;

@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS users (
   capacity_used INTEGER NOT NULL DEFAULT 0,
   is_admin INTEGER NOT NULL DEFAULT 0,
   is_guest INTEGER NOT NULL DEFAULT 0,
+  avatar TEXT,
   status TEXT NOT NULL DEFAULT 'active',
   last_login_at INTEGER,
   created_at INTEGER NOT NULL
@@ -126,6 +127,20 @@ CREATE TABLE IF NOT EXISTS shares (
 CREATE INDEX IF NOT EXISTS idx_shares_user ON shares(user_id);
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at);
 
+CREATE TABLE IF NOT EXISTS email_tokens (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  email TEXT NOT NULL DEFAULT '',
+  type TEXT NOT NULL,
+  token_hash TEXT NOT NULL,
+  code TEXT,
+  expires_at INTEGER NOT NULL,
+  used_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_email_tokens_hash ON email_tokens(token_hash);
+
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -168,6 +183,7 @@ function migrate(sqlite: Database.Database) {
   addColumn('role_groups', 'retention_days', 'retention_days INTEGER NOT NULL DEFAULT 0');
   addColumn('images', 'expires_at', 'expires_at INTEGER');
   addColumn('users', 'last_login_at', 'last_login_at INTEGER');
+  addColumn('users', 'avatar', 'avatar TEXT');
   addColumn('users', 'is_guest', 'is_guest INTEGER NOT NULL DEFAULT 0');
 
   sqlite.exec('CREATE INDEX IF NOT EXISTS idx_images_expires ON images(expires_at)');

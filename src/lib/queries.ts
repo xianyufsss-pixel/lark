@@ -18,6 +18,7 @@ export async function loadProfile(user: User) {
     id: user.id,
     name: user.name,
     email: user.email,
+    avatar: user.avatar || '',
     is_admin: !!user.isAdmin,
     capacity_used: Number(stat?.size ?? 0),
     capacity_max: group?.maxCapacity ?? 0,

@@ -7,7 +7,8 @@ import { hashPassword } from '@/lib/crypto';
 import { apiError, apiOk } from '@/lib/utils';
 import { logAction } from '@/lib/audit';
 
-import { getSiteConfig } from '@/lib/settings';
+import { getAllSettings, getSiteConfig } from '@/lib/settings';
+import { consumeCode } from '@/lib/email-auth';
 
 export const runtime = 'nodejs';
 
@@ -19,6 +20,7 @@ export async function POST(req: NextRequest) {
     email?: string;
     password?: string;
     name?: string;
+    code?: string;
   };
 
   const email = body.email?.trim().toLowerCase();
@@ -26,10 +28,18 @@ export async function POST(req: NextRequest) {
   const name = body.name?.trim() || email?.split('@')[0] || '用户';
 
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return apiError('请输入有效的邮箱', 422);
-  if (password.length < 6) return apiError('密码至少 6 位', 422);
+  if (password.length < 8) return apiError('密码至少 8 位', 422);
 
   const [exists] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
   if (exists) return apiError('该邮箱已注册', 409);
+
+  // 开启邮箱验证时，必须先收到发到这个邮箱的验证码
+  const map = await getAllSettings();
+  if (map.email_verify === '1') {
+    const code = (body.code ?? '').trim();
+    if (!code) return apiError('请填写邮箱验证码', 422);
+    if (!(await consumeCode(email, code))) return apiError('验证码不正确或已过期', 422);
+  }
 
   const [defaultGroup] = await db
     .select()

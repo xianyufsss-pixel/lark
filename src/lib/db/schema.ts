@@ -33,6 +33,8 @@ export const users = sqliteTable('users', {
   isAdmin: integer('is_admin').notNull().default(0),
   /** 内置访客账号：承接游客上传，不能登录 */
   isGuest: integer('is_guest').notNull().default(0),
+  /** 头像地址：为空显示首字母，支持 http(s) 或本站相对路径 */
+  avatar: text('avatar'),
   status: text('status').notNull().default('active'),
   lastLoginAt: integer('last_login_at'),
   createdAt: integer('created_at').notNull(),
@@ -159,3 +161,19 @@ export type Album = typeof albums.$inferSelect;
 export type StorageRow = typeof storages.$inferSelect;
 export type RoleGroup = typeof roleGroups.$inferSelect;
 export type Share = typeof shares.$inferSelect;
+
+/** 邮箱验证与找回密码用的一次性凭据：token 用于链接，code 用于验证码 */
+export const emailTokens = sqliteTable('email_tokens', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  userId: integer('user_id').notNull(),
+  /** 目标邮箱：注册场景尚无用户，靠它定位 */
+  email: text('email').notNull().default(''),
+  type: text('type').notNull(),
+  tokenHash: text('token_hash').notNull(),
+  code: text('code'),
+  expiresAt: integer('expires_at').notNull(),
+  usedAt: integer('used_at'),
+  createdAt: integer('created_at').notNull(),
+});
+
+export type EmailToken = typeof emailTokens.$inferSelect;

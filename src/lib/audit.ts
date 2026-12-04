@@ -1,3 +1,4 @@
+import { and, eq, gte, sql } from 'drizzle-orm';
 import { db } from './db';
 import { auditLogs } from './db/schema';
 import { clientIp } from './utils';
@@ -35,5 +36,19 @@ export function logAction({ userId = null, action, target = '', req }: LogInput)
       .run();
   } catch {
     /* 忽略 */
+  }
+}
+
+/** 统计某 IP 在时间窗内的某类动作次数，用于按小时限流 */
+export function countRecent(action: string, ip: string, since: number) {
+  try {
+    const [row] = db
+      .select({ c: sql<number>`count(*)` })
+      .from(auditLogs)
+      .where(and(eq(auditLogs.action, action), eq(auditLogs.ip, ip), gte(auditLogs.createdAt, since)))
+      .all();
+    return Number(row?.c ?? 0);
+  } catch {
+    return 0;
   }
 }

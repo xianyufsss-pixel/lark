@@ -76,12 +76,21 @@ export function SettingsView({ isAdmin }: { isAdmin: boolean }) {
 function AccountPanel() {
   const { profile, refreshProfile } = useWorkspace();
   const [name, setName] = useState(profile?.name ?? '');
+  const [avatar, setAvatar] = useState(profile?.avatar ?? '');
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [saving, setSaving] = useState(false);
+  const [showEmail, setShowEmail] = useState(false);
+  const [emailNew, setEmailNew] = useState('');
+  const [emailCode, setEmailCode] = useState('');
+  const [sendingCode, setSendingCode] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
 
   useEffect(() => {
-    if (profile) setName(profile.name);
+    if (profile) {
+      setName(profile.name);
+      setAvatar(profile.avatar ?? '');
+    }
   }, [profile]);
 
   const percent =
@@ -89,17 +98,64 @@ function AccountPanel() {
       ? Math.min(100, (profile.capacity_used / profile.capacity_max) * 100)
       : 0;
 
-  async function saveName() {
+  async function saveProfile() {
     setSaving(true);
     try {
       const res = await fetch('/api/v2/profile', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name }),
+        body: JSON.stringify({ name, avatar }),
       });
       const json = await res.json();
       if (json.status !== 'success') return toast(json.message || '保存失败', 'error');
-      toast('昵称已更新');
+      toast('资料已更新');
+      await refreshProfile();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function sendEmailCode() {
+    if (!emailNew) return toast('请先填写新邮箱', 'error');
+    setSendingCode(true);
+    try {
+      const res = await fetch('/api/auth/send-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: emailNew, purpose: 'change' }),
+      });
+      const json = await res.json();
+      if (json.status !== 'success') return toast(json.message || '发送失败', 'error');
+      toast('验证码已发送');
+      setCooldown(60);
+      const timer = setInterval(() => {
+        setCooldown((c) => {
+          if (c <= 1) {
+            clearInterval(timer);
+            return 0;
+          }
+          return c - 1;
+        });
+      }, 1000);
+    } finally {
+      setSendingCode(false);
+    }
+  }
+
+  async function changeEmail() {
+    setSaving(true);
+    try {
+      const res = await fetch('/api/v2/profile/email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: emailNew, code: emailCode }),
+      });
+      const json = await res.json();
+      if (json.status !== 'success') return toast(json.message || '更换失败', 'error');
+      toast('邮箱已更换');
+      setShowEmail(false);
+      setEmailNew('');
+      setEmailCode('');
       await refreshProfile();
     } finally {
       setSaving(false);
@@ -107,7 +163,7 @@ function AccountPanel() {
   }
 
   async function savePassword() {
-    if (newPassword.length < 6) return toast('新密码至少 6 位', 'error');
+    if (newPassword.length < 8) return toast('新密码至少 8 位', 'error');
     setSaving(true);
     try {
       const res = await fetch('/api/v2/profile', {
@@ -129,9 +185,18 @@ function AccountPanel() {
     <div className="space-y-4">
       <section className="card p-5">
         <div className="flex items-center gap-4">
-          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-ink text-[18px] font-semibold text-white">
-            {profile?.name?.slice(0, 1).toUpperCase() ?? 'U'}
-          </div>
+          {profile?.avatar ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={profile.avatar}
+              alt=""
+              className="h-14 w-14 rounded-full object-cover ring-1 ring-line"
+            />
+          ) : (
+            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-ink text-[18px] font-semibold text-white">
+              {profile?.name?.slice(0, 1).toUpperCase() ?? 'U'}
+            </div>
+          )}
           <div>
             <div className="text-[15px] font-medium">{profile?.name}</div>
             <div className="mt-0.5 text-[12px] text-muted">
@@ -151,14 +216,81 @@ function AccountPanel() {
             <input value={name} onChange={(e) => setName(e.target.value)} className="input h-10" />
           </div>
           <div>
-            <label className="mb-1.5 block text-[11.5px] font-medium text-muted">邮箱（不可修改）</label>
-            <input value={profile?.email ?? ''} disabled className="input h-10 bg-[#f4f2ed] text-muted" />
+            <label className="mb-1.5 block text-[11.5px] font-medium text-muted">头像地址（可选）</label>
+            <input
+              value={avatar}
+              onChange={(e) => setAvatar(e.target.value)}
+              className="input h-10"
+              placeholder="https://… 或 /i/…"
+            />
           </div>
         </div>
 
-        <button onClick={saveName} disabled={saving || name === profile?.name} className="btn-primary mt-4 h-9 px-4 text-[12.5px]">
+        <button onClick={saveProfile} disabled={saving} className="btn-primary mt-4 h-9 px-4 text-[12.5px]">
           保存资料
         </button>
+      </section>
+
+      <section className="card p-5">
+        <div className="flex items-baseline justify-between">
+          <h2 className="text-[14px] font-medium">登录邮箱</h2>
+          <span className="text-[12px] text-muted">{profile?.email}</span>
+        </div>
+
+        {!showEmail ? (
+          <button
+            onClick={() => setShowEmail(true)}
+            className="btn-outline mt-4 h-9 px-4 text-[12.5px]"
+          >
+            更换邮箱
+          </button>
+        ) : (
+          <div className="mt-4 space-y-3">
+            <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+              <input
+                value={emailNew}
+                onChange={(e) => setEmailNew(e.target.value)}
+                className="input h-10"
+                placeholder="新邮箱"
+                type="email"
+              />
+              <button
+                onClick={() => void sendEmailCode()}
+                disabled={sendingCode || cooldown > 0}
+                className="btn-outline h-10 shrink-0 px-3 text-[12px] disabled:opacity-50"
+              >
+                {cooldown > 0 ? `${cooldown}s 后重发` : sendingCode ? '发送中' : '发送验证码'}
+              </button>
+            </div>
+            <input
+              value={emailCode}
+              onChange={(e) => setEmailCode(e.target.value)}
+              className="input h-10"
+              placeholder="6 位验证码"
+              inputMode="numeric"
+              maxLength={6}
+            />
+            <div className="flex gap-2">
+              <button
+                onClick={() => void changeEmail()}
+                disabled={saving || !emailNew || !emailCode}
+                className="btn-primary h-9 px-4 text-[12.5px]"
+              >
+                确认更换
+              </button>
+              <button
+                onClick={() => {
+                  setShowEmail(false);
+                  setEmailNew('');
+                  setEmailCode('');
+                }}
+                className="btn-ghost h-9 px-3 text-[12.5px]"
+              >
+                取消
+              </button>
+            </div>
+          </div>
+        )}
       </section>
 
       <section className="card p-5">
@@ -201,7 +333,7 @@ function AccountPanel() {
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               className="input h-10"
-              placeholder="至少 6 位"
+              placeholder="至少 8 位"
             />
           </div>
         </div>

@@ -8,18 +8,55 @@ export function LoginForm({
   siteName,
   siteDescription,
   allowRegister,
+  emailVerify = false,
 }: {
   siteName: string;
   siteDescription: string;
   allowRegister: boolean;
+  emailVerify?: boolean;
 }) {
   const router = useRouter();
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
+  const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+
+  async function requestCode() {
+    if (!email) return setError('请先填写邮箱');
+    setSending(true);
+    setError('');
+    try {
+      const res = await fetch('/api/auth/send-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, purpose: 'register' }),
+      });
+      const json = await res.json();
+      if (!res.ok || json.status === 'error') {
+        setError(json.message || '发送失败');
+        return;
+      }
+      setCooldown(60);
+      const timer = setInterval(() => {
+        setCooldown((c) => {
+          if (c <= 1) {
+            clearInterval(timer);
+            return 0;
+          }
+          return c - 1;
+        });
+      }, 1000);
+    } catch {
+      setError('网络异常，请稍后重试');
+    } finally {
+      setSending(false);
+    }
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -29,7 +66,7 @@ export function LoginForm({
       const res = await fetch(mode === 'login' ? '/api/auth/login' : '/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password, name }),
+        body: JSON.stringify({ email, password, name, code }),
       });
       const json = await res.json();
       if (!res.ok || json.status === 'error') {
@@ -164,13 +201,45 @@ export function LoginForm({
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder={mode === 'register' ? '至少 6 位' : '••••••••'}
+                placeholder={mode === 'register' ? '至少 8 位' : '••••••••'}
                 autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
               />
             </div>
 
+            {mode === 'register' && emailVerify && (
+              <div>
+                <label className="mb-1.5 block text-[12px] font-medium text-ink-soft">邮箱验证码</label>
+                <div className="flex gap-2">
+                  <input
+                    className="input flex-1"
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                    placeholder="6 位数字"
+                    inputMode="numeric"
+                    maxLength={6}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void requestCode()}
+                    disabled={sending || cooldown > 0}
+                    className="btn-outline h-[42px] shrink-0 px-3 text-[12px] disabled:opacity-50"
+                  >
+                    {cooldown > 0 ? `${cooldown}s` : sending ? '发送中' : '获取验证码'}
+                  </button>
+                </div>
+              </div>
+            )}
+
             {error && (
               <div className="rounded-lg bg-danger-soft px-3 py-2.5 text-[12.5px] text-danger">{error}</div>
+            )}
+
+            {mode === 'login' && (
+              <div className="flex justify-end">
+                <a href="/forgot-password" className="text-[11.5px] text-muted transition hover:text-ink">
+                  忘记密码？
+                </a>
+              </div>
             )}
 
             <button type="submit" disabled={loading} className="btn-primary mt-1 h-11 w-full">

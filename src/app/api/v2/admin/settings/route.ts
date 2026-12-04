@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { roleGroups } from '@/lib/db/schema';
 import { getAuthFromRequest } from '@/lib/auth';
 import { apiError, apiOk } from '@/lib/utils';
+import { encryptJSON } from '@/lib/crypto';
 import { logAction } from '@/lib/audit';
 import { prepareGuest } from '@/lib/guest';
 import {
@@ -30,7 +31,13 @@ export async function GET(req: NextRequest) {
   if (!auth?.user.isAdmin) return apiError('仅管理员可访问', 403);
 
   const map = await getAllSettings();
-  return apiOk(map);
+  return apiOk(redactMail(map));
+}
+
+/** 密码密文不下发前端，只告诉它「是否已设置」 */
+function redactMail(map: Record<string, string>) {
+  const { smtp_pass, ...rest } = map;
+  return { ...rest, smtp_pass_set: smtp_pass ? '1' : '0' };
 }
 
 export async function PUT(req: NextRequest) {
@@ -63,6 +70,21 @@ export async function PUT(req: NextRequest) {
     }
     patch.guest_group_id = String(id);
   }
+
+  if (body.email_verify !== undefined) patch.email_verify = body.email_verify ? '1' : '0';
+  if (body.smtp_host !== undefined) patch.smtp_host = String(body.smtp_host).trim().slice(0, 160);
+  if (body.smtp_port !== undefined) {
+    patch.smtp_port = String(Math.min(65535, Math.max(1, Number(body.smtp_port) || 465)));
+  }
+  if (body.smtp_user !== undefined) patch.smtp_user = String(body.smtp_user).trim().slice(0, 160);
+  if (body.smtp_pass !== undefined) {
+    const pass = String(body.smtp_pass);
+    // 留空表示不修改；否则整体加密后落库
+    if (pass) patch.smtp_pass = encryptJSON({ secret: pass });
+  }
+  if (body.smtp_secure !== undefined) patch.smtp_secure = body.smtp_secure ? '1' : '0';
+  if (body.mail_from !== undefined) patch.mail_from = String(body.mail_from).trim().slice(0, 160);
+  if (body.mail_from_name !== undefined) patch.mail_from_name = String(body.mail_from_name).trim().slice(0, 60);
 
   if (body.anti_hotlink !== undefined) {
     const raw = body.anti_hotlink as Record<string, unknown>;
@@ -110,5 +132,5 @@ export async function PUT(req: NextRequest) {
   logAction({ userId: auth.user.id, action: 'admin.settings', target: Object.keys(patch).join(','), req });
 
   const map = await getAllSettings();
-  return apiOk(map);
+  return apiOk(redactMail(map));
 }
