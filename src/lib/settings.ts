@@ -32,6 +32,14 @@ export type WatermarkConfig = {
   color: string;
 };
 
+export type NoticeConfig = {
+  enabled: boolean;
+  text: string;
+  level: 'info' | 'warn' | 'success';
+  link: string;
+  linkText: string;
+};
+
 export type SiteConfig = {
   siteName: string;
   siteDescription: string;
@@ -42,9 +50,18 @@ export type SiteConfig = {
   homeShowcase: boolean;
   antiHotlink: AntiHotlink;
   watermark: WatermarkConfig;
+  notice: NoticeConfig;
 };
 
 export const DEFAULT_ANTI_HOTLINK: AntiHotlink = { enabled: false, allowEmpty: true, domains: [] };
+
+export const DEFAULT_NOTICE: NoticeConfig = {
+  enabled: false,
+  text: '',
+  level: 'info',
+  link: '',
+  linkText: '',
+};
 
 export const DEFAULT_WATERMARK: WatermarkConfig = {
   enabled: false,
@@ -79,6 +96,7 @@ const DEFAULTS: Record<string, string> = {
   home_showcase: '1',
   anti_hotlink: JSON.stringify(DEFAULT_ANTI_HOTLINK),
   watermark: JSON.stringify(DEFAULT_WATERMARK),
+  site_notice: JSON.stringify(DEFAULT_NOTICE),
 };
 
 let cache: { at: number; map: Record<string, string> } | null = null;
@@ -136,5 +154,6 @@ export async function getSiteConfig(): Promise<SiteConfig> {
     homeShowcase: map.home_showcase !== '0',
     antiHotlink: parseJSON(map.anti_hotlink, DEFAULT_ANTI_HOTLINK),
     watermark: parseJSON(map.watermark, DEFAULT_WATERMARK),
+    notice: parseJSON(map.site_notice, DEFAULT_NOTICE),
   };
 }

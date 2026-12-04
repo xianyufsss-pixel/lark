@@ -18,7 +18,7 @@ export function DashboardView() {
   const { albums, profile, refreshProfile } = useWorkspace();
   // 管理员专用的「游客上传」视图
   const guestScope = params.get('owner') === 'guest' && !!profile?.is_admin;
-  const { open } = useUploader();
+  const { open, openEditor } = useUploader();
 
   const [images, setImages] = useState<ApiImage[]>([]);
   const [meta, setMeta] = useState<ImageMeta | null>(null);
@@ -162,12 +162,24 @@ export function DashboardView() {
             </div>
 
             {!trash && !guestScope && (
-              <button onClick={open} className="btn-primary h-9 px-3.5 text-[13px]">
-                <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.8">
-                  <path d="M8 3v10M3 8h10" strokeLinecap="round" />
-                </svg>
-                上传图片
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={openEditor}
+                  className="btn-outline h-9 px-3 text-[13px]"
+                  title="先裁剪或旋转，再上传"
+                >
+                  <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.6">
+                    <path d="M3 5.5V3h8.5M5.5 3v8.5H13" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                  裁剪上传
+                </button>
+                <button onClick={open} className="btn-primary h-9 px-3.5 text-[13px]">
+                  <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    <path d="M8 3v10M3 8h10" strokeLinecap="round" />
+                  </svg>
+                  上传图片
+                </button>
+              </div>
             )}
           </div>
         </div>

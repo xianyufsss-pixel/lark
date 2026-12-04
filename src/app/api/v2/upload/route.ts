@@ -1,11 +1,10 @@
 import { NextRequest } from 'next/server';
-import { and, eq, gte, isNull, sql } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { db } from '@/lib/db';
-import { albums, auditLogs, images, users } from '@/lib/db/schema';
+import { albums, auditLogs } from '@/lib/db/schema';
 import { getAuthFromRequest } from '@/lib/auth';
-import { getRoleGroup } from '@/lib/roles';
-import { acquireSlot, hit } from '@/lib/limits';
-import { countRecentByUser } from '@/lib/audit';
+import { acquireSlot } from '@/lib/limits';
+import { uploadPreflight } from '@/lib/upload-preflight';
 import { apiOk, apiError, requestOrigin } from '@/lib/utils';
 import { serializeImage } from '@/lib/serialize';
 import { storeImage } from '@/lib/upload-core';
@@ -14,40 +13,14 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-function startOfToday() {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d.getTime();
-}
-
 export async function POST(req: NextRequest) {
   const auth = await getAuthFromRequest(req);
   if (!auth) return apiError('未授权：请在请求头携带 Bearer 令牌', 401);
   const user = auth.user;
 
-  const group = await getRoleGroup(user.roleGroupId);
-
-  const rate = hit(`upload:${user.id}`, group?.ratePerMin ?? 60);
-  if (!rate.ok) {
-    return apiError(`上传过于频繁，请 ${rate.retryAfter} 秒后重试`);
-  }
-
-  if (group?.ratePerHour && group.ratePerHour > 0) {
-    const used = countRecentByUser('upload', user.id, Date.now() - 3600_000);
-    if (used >= group.ratePerHour) {
-      return apiError(`已达到每小时上传上限（${group.ratePerHour} 张），请稍后再试`, 429);
-    }
-  }
-
-  if (group?.ratePerDay && group.ratePerDay > 0) {
-    const [today] = await db
-      .select({ c: sql<number>`count(*)` })
-      .from(images)
-      .where(and(eq(images.userId, user.id), gte(images.createdAt, startOfToday())));
-    if (Number(today?.c ?? 0) >= group.ratePerDay) {
-      return apiError(`已达到今日上传上限（${group.ratePerDay} 张），请明天再来`);
-    }
-  }
+  const gate = await uploadPreflight(user);
+  if (!gate.ok) return apiError(gate.message, gate.status);
+  const group = gate.group;
 
   let form: FormData;
   try {

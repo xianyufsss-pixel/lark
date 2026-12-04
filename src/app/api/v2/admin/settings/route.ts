@@ -116,6 +116,18 @@ export async function PUT(req: NextRequest) {
     });
   }
 
+  if (body.site_notice !== undefined) {
+    const raw = body.site_notice as Record<string, unknown>;
+    const level = ['info', 'warn', 'success'].includes(String(raw.level)) ? String(raw.level) : 'info';
+    patch.site_notice = JSON.stringify({
+      enabled: !!raw.enabled,
+      text: String(raw.text ?? '').slice(0, 300),
+      level,
+      link: String(raw.link ?? '').slice(0, 300),
+      linkText: String(raw.linkText ?? '').slice(0, 30),
+    });
+  }
+
   if (Object.keys(patch).length === 0) return apiError('没有需要更新的设置', 422);
 
   await setSettings(patch);

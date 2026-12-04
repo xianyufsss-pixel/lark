@@ -6,6 +6,7 @@ import { db } from '@/lib/db';
 import { images } from '@/lib/db/schema';
 import { getSessionUser } from '@/lib/auth';
 import { getSiteConfig } from '@/lib/settings';
+import { getI18n } from '@/lib/i18n';
 import { getPublicPhoto, relatedPhotos } from '@/lib/gallery';
 import { formatBytes, formatDate } from '@/lib/utils';
 import { SiteHeader, SiteFooter } from '@/components/site/SiteHeader';
@@ -23,6 +24,7 @@ export default async function PhotoPage({ params }: { params: Promise<{ id: stri
   if (!Number.isFinite(photoId)) notFound();
 
   const site = await getSiteConfig();
+  const { lang } = await getI18n();
   const user = await getSessionUser();
   const photo = await getPublicPhoto(photoId);
 
@@ -34,7 +36,7 @@ export default async function PhotoPage({ params }: { params: Promise<{ id: stri
 
     return (
       <div className="min-h-dvh bg-canvas">
-        <SiteHeader siteName={site.siteName} signedIn exploreEnabled={site.exploreEnabled} />
+        <SiteHeader siteName={site.siteName} signedIn exploreEnabled={site.exploreEnabled} notice={site.notice} lang={lang} />
         <main className="mx-auto mt-24 max-w-[420px] px-5 text-center">
           <h1 className="text-[17px] font-semibold">这张图片未公开</h1>
           <p className="mt-2 text-[12.5px] leading-relaxed text-muted">
@@ -60,7 +62,7 @@ export default async function PhotoPage({ params }: { params: Promise<{ id: stri
 
   return (
     <div className="min-h-dvh bg-canvas">
-      <SiteHeader siteName={site.siteName} signedIn={!!user} exploreEnabled={site.exploreEnabled} />
+      <SiteHeader siteName={site.siteName} signedIn={!!user} exploreEnabled={site.exploreEnabled} notice={site.notice} lang={lang} />
 
       <main className="mx-auto max-w-[1200px] px-5 py-7">
         <nav className="flex items-center gap-1.5 text-[11.5px] text-muted">

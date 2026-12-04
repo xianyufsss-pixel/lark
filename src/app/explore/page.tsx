@@ -9,6 +9,9 @@ import { PhotoGrid } from '@/components/site/PhotoGrid';
 import { popularTags } from '@/lib/tags';
 import { SiteFooter } from '@/components/site/SiteHeader';
 import { Logo } from '@/components/Logo';
+import { NoticeBar } from '@/components/site/NoticeBar';
+import { LangSwitch } from '@/components/site/LangSwitch';
+import { dictOf, fill, getLang } from '@/lib/i18n';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,6 +36,8 @@ export default async function ExplorePage({ searchParams }: { searchParams: Sear
   ]);
 
   const items = await decorateLikes(raw.items, voterOf(user?.id, await headers()));
+  const lang = await getLang();
+  const i18n = dictOf(lang);
   const result = { ...raw, items };
 
   const sortLink = (key: 'new' | 'random') =>
@@ -44,29 +49,31 @@ export default async function ExplorePage({ searchParams }: { searchParams: Sear
         <div className="mx-auto flex h-[54px] max-w-[1400px] items-center gap-3 px-4 sm:px-6">
           <Link href="/" className="flex items-center gap-2">
             <Logo className="h-6 w-6" />
-            <span className="text-[13px] font-semibold tracking-tight">广场</span>
+            <span className="text-[13px] font-semibold tracking-tight">{i18n.ex_title}</span>
           </Link>
           <span className="hidden text-[11.5px] text-muted sm:inline">
-            {stats.photos.toLocaleString()} 张 · {stats.authors.toLocaleString()} 位创作者
+            {fill(i18n.ex_stats, { photos: stats.photos.toLocaleString(), authors: stats.authors.toLocaleString() })}
           </span>
 
           <div className="ml-auto flex items-center gap-1">
-            <Link href="/explore" className={ICON} title="刷新">
+            <LangSwitch lang={lang} />
+            <Link href="/explore" className={ICON} title={i18n.ex_refresh}>
               <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.7">
                 <path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </Link>
-            <Link href="/upload" className={ICON} title="上传">
+            <Link href="/upload" className={ICON} title={i18n.ex_upload}>
               <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.7">
                 <path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5" strokeLinecap="round" strokeLinejoin="round" />
                 <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" strokeLinecap="round" />
               </svg>
             </Link>
             <Link href={user ? '/dashboard' : '/login'} className="btn-primary ml-1 h-8 px-3.5 text-[12px]">
-              {user ? '控制台' : '去登录'}
+              {user ? i18n.console : i18n.login}
             </Link>
           </div>
         </div>
+        <NoticeBar notice={site.notice} />
       </header>
 
       <main className="mx-auto max-w-[1400px] px-4 pb-16 pt-7 sm:px-6">
@@ -87,15 +94,15 @@ export default async function ExplorePage({ searchParams }: { searchParams: Sear
             <input
               name="q"
               defaultValue={q}
-              placeholder="输入关键字回车搜索…"
+              placeholder={i18n.ex_search}
               className="h-10 w-full rounded-full border border-line bg-white pl-11 pr-4 text-[13px] outline-none transition placeholder:text-muted/80 focus:border-accent/45 focus:ring-4 focus:ring-accent/[0.06]"
             />
           </form>
 
           <div className="flex shrink-0 rounded-full border border-line bg-white p-0.5">
             {([
-              ['new', '最新'],
-              ['random', '随机'],
+              ['new', i18n.ex_new],
+              ['random', i18n.ex_random],
             ] as const).map(([key, label]) => (
               <Link
                 key={key}
@@ -112,27 +119,27 @@ export default async function ExplorePage({ searchParams }: { searchParams: Sear
 
         {hotTags.length > 0 && (
           <div className="mx-auto mb-5 flex max-w-[860px] flex-wrap items-center justify-center gap-1.5">
-            <span className="mr-1 text-[11px] text-muted">热门标签</span>
+            <span className="mr-1 text-[11px] text-muted">{i18n.ex_tags}</span>
             <Link
               href={`/explore?sort=${sort}${q ? `&q=${encodeURIComponent(q)}` : ''}`}
               className={`rounded-full px-2.5 py-1 text-[11.5px] transition ${
                 !tag ? 'bg-ink text-white' : 'bg-white text-ink-soft ring-1 ring-line hover:bg-[#f2f0ea]'
               }`}
             >
-              全部
+              {i18n.ex_all}
             </Link>
-            {hotTags.map((t) => (
+            {hotTags.map((item) => (
               <Link
-                key={t.name}
-                href={`/explore?tag=${encodeURIComponent(t.name)}&sort=${sort}`}
+                key={item.name}
+                href={`/explore?tag=${encodeURIComponent(item.name)}&sort=${sort}`}
                 className={`rounded-full px-2.5 py-1 text-[11.5px] transition ${
-                  tag === t.name
+                  tag === item.name
                     ? 'bg-ink text-white'
                     : 'bg-white text-ink-soft ring-1 ring-line hover:bg-[#f2f0ea]'
                 }`}
               >
-                {t.name}
-                <span className="ml-1 text-[10px] opacity-55">{t.count}</span>
+                {item.name}
+                <span className="ml-1 text-[10px] opacity-55">{item.count}</span>
               </Link>
             ))}
           </div>
@@ -144,7 +151,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Sear
               标签 <span className="font-medium text-ink">#{tag}</span> · {result.total} 张
             </span>
             <Link href={`/explore?sort=${sort}`} className="text-[11px] underline-offset-2 hover:text-ink hover:underline">
-              清除
+              {i18n.ex_clear}
             </Link>
           </div>
         )}
@@ -155,7 +162,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Sear
               搜索 <span className="font-medium text-ink">「{q}」</span> · {result.total} 个结果
             </span>
             <Link href={`/explore?sort=${sort}`} className="text-[11px] underline-offset-2 hover:text-ink hover:underline">
-              清除
+              {i18n.ex_clear}
             </Link>
           </div>
         )}
@@ -163,7 +170,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Sear
         <PhotoGrid initial={result.items} total={result.total} q={q || undefined} sort={sort} perPage={30} />
       </main>
 
-      <SiteFooter siteName={site.siteName} />
+      <SiteFooter siteName={site.siteName} lang={lang} />
     </div>
   );
 }

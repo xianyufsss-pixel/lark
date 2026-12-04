@@ -26,6 +26,13 @@ type Config = {
   smtp_secure: boolean;
   mail_from: string;
   mail_from_name: string;
+  site_notice: {
+    enabled: boolean;
+    text: string;
+    level: 'info' | 'warn' | 'success';
+    link: string;
+    linkText: string;
+  };
   anti_hotlink: { enabled: boolean; allowEmpty: boolean; domains: string[] };
   watermark: {
     enabled: boolean;
@@ -86,6 +93,13 @@ function parse(raw: Record<string, string>): Config {
     smtp_secure: raw.smtp_secure !== '0',
     mail_from: raw.mail_from || '',
     mail_from_name: raw.mail_from_name || '',
+    site_notice: safe(raw.site_notice, {
+      enabled: false,
+      text: '',
+      level: 'info' as const,
+      link: '',
+      linkText: '',
+    }),
     anti_hotlink: safe(raw.anti_hotlink, { enabled: false, allowEmpty: true, domains: [] }),
     watermark: safe(raw.watermark, {
       enabled: false,
@@ -204,6 +218,8 @@ export function SettingsPanel() {
     setConfig({ ...config, watermark: { ...config.watermark, ...patch } });
   const setHot = (patch: Partial<Config['anti_hotlink']>) =>
     setConfig({ ...config, anti_hotlink: { ...config.anti_hotlink, ...patch } });
+  const setNotice = (patch: Partial<Config['site_notice']>) =>
+    setConfig({ ...config, site_notice: { ...config.site_notice, ...patch } });
 
   return (
     <div className="space-y-4">
@@ -266,6 +282,78 @@ export function SettingsPanel() {
             </select>
           </div>
         </div>
+      </Section>
+
+      <Section
+        title="站点公告"
+        description="开启后会在首页、广场和所有公开页顶部显示一条公告。访客点关闭后不再打扰，文案一改就会重新出现。"
+      >
+        <Toggle
+          checked={config.site_notice.enabled}
+          onChange={(v) => setNotice({ enabled: v })}
+          label="显示公告条"
+          description="适合发布维护通知、活动或新功能说明"
+        />
+        {config.site_notice.enabled && (
+          <div className="mt-3 space-y-3">
+            <Field label="公告内容" hint="最多 300 字，支持换行">
+              <textarea
+                value={config.site_notice.text}
+                onChange={(e) => setNotice({ text: e.target.value })}
+                rows={3}
+                maxLength={300}
+                className="input resize-none"
+                placeholder="例如：本站将于本周六 02:00–04:00 进行存储迁移，期间上传可能失败。"
+              />
+            </Field>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Field label="级别">
+                <select
+                  value={config.site_notice.level}
+                  onChange={(e) => setNotice({ level: e.target.value as Config['site_notice']['level'] })}
+                  className="input"
+                >
+                  <option value="info">普通</option>
+                  <option value="warn">提醒</option>
+                  <option value="success">好消息</option>
+                </select>
+              </Field>
+              <Field label="跳转链接" hint="选填，站内路径或完整 URL">
+                <input
+                  value={config.site_notice.link}
+                  onChange={(e) => setNotice({ link: e.target.value })}
+                  className="input font-mono text-[12px]"
+                  placeholder="/docs"
+                />
+              </Field>
+              <Field label="链接文案" hint="留空显示「查看详情」">
+                <input
+                  value={config.site_notice.linkText}
+                  onChange={(e) => setNotice({ linkText: e.target.value })}
+                  className="input"
+                  maxLength={30}
+                />
+              </Field>
+            </div>
+            {config.site_notice.text.trim() && (
+              <div className="rounded-lg border border-line-soft p-2.5">
+                <div className="mb-1 text-[10.5px] uppercase tracking-wide text-muted">效果预览</div>
+                <div
+                  className={`flex items-start gap-2 rounded-md px-2.5 py-1.5 ${
+                    config.site_notice.level === 'warn'
+                      ? 'bg-[#fdf5e7] text-[#8a6323]'
+                      : config.site_notice.level === 'success'
+                        ? 'bg-[#eef7f1] text-[#2b6b47]'
+                        : 'bg-[#eef2fb] text-[#2b4a86]'
+                  }`}
+                >
+                  <span className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-current opacity-70" />
+                  <p className="whitespace-pre-wrap text-[12px] leading-[19px]">{config.site_notice.text}</p>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </Section>
 
       <Section

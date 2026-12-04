@@ -7,12 +7,14 @@ export const DATA_DIR = process.env.LARK_DATA_DIR || path.join(process.cwd(), 'd
 export const STORAGE_DIR = path.join(DATA_DIR, 'storage');
 export const VARIANT_DIR = path.join(DATA_DIR, 'variants');
 export const DB_FILE = path.join(DATA_DIR, 'lark.db');
+/** 分片上传的临时目录：<CHUNK_DIR>/<userId>/<uploadId>/<index>.part */
+export const CHUNK_DIR = path.join(DATA_DIR, 'chunks');
 
 /** 图片对外访问的基地址，例如 https://img.example.com */
 export const PUBLIC_BASE = (process.env.LARK_PUBLIC_URL || '').replace(/\/+$/, '');
 
 export function ensureDirs() {
-  for (const dir of [DATA_DIR, STORAGE_DIR, VARIANT_DIR]) {
+  for (const dir of [DATA_DIR, STORAGE_DIR, VARIANT_DIR, CHUNK_DIR]) {
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   }
 }

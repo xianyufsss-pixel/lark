@@ -6,6 +6,9 @@ import { getGuestConfig } from '@/lib/guest';
 import { galleryStats } from '@/lib/gallery';
 import { formatBytes } from '@/lib/utils';
 import { Logo } from '@/components/Logo';
+import { NoticeBar } from '@/components/site/NoticeBar';
+import { LangSwitch } from '@/components/site/LangSwitch';
+import { getI18n, fill } from '@/lib/i18n';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,6 +22,7 @@ export default async function HomePage() {
   const viewer = await getSessionUser();
 
   const site = await getSiteConfig();
+  const { lang, t } = await getI18n();
   const guest = await getGuestConfig();
   const stats = await galleryStats();
 
@@ -70,13 +74,18 @@ export default async function HomePage() {
             </span>
           </Link>
 
-          <Link
-            href={deskHref}
-            className="rounded-lg bg-white/[0.08] px-3.5 py-1.5 text-[12.5px] text-white/85 ring-1 ring-white/12 backdrop-blur transition hover:bg-white/[0.14]"
-          >
-            {viewer ? '控制台' : '去登录'}
-          </Link>
+          <div className="flex items-center gap-2">
+            <LangSwitch lang={lang} tone="dark" />
+            <Link
+              href={deskHref}
+              className="rounded-lg bg-white/[0.08] px-3.5 py-1.5 text-[12.5px] text-white/85 ring-1 ring-white/12 backdrop-blur transition hover:bg-white/[0.14]"
+            >
+              {viewer ? t.console : t.login}
+            </Link>
+          </div>
         </header>
+
+        <NoticeBar notice={site.notice} variant="dark" />
 
         <main className="flex flex-1 flex-col items-center justify-center pb-[10vh] text-center sm:pb-[14vh]">
           <h1 className="text-[46px] font-semibold leading-none tracking-[-0.03em] sm:text-[68px]">
@@ -84,11 +93,11 @@ export default async function HomePage() {
           </h1>
 
           <p className="mt-5 text-[17px] font-light tracking-wide text-white/70 sm:text-[20px]">
-            你的云端相册
+            {t.hero_tagline}
           </p>
 
           <p className="mt-6 rounded-full bg-black/25 px-4 py-1.5 text-[11.5px] text-white/45 ring-1 ring-white/8 backdrop-blur-sm">
-            本站已托管 {stats.photos.toLocaleString()} 张图片，共占用储存 {formatBytes(stats.bytes)}
+            {fill(t.hero_stats, { photos: stats.photos.toLocaleString(), bytes: formatBytes(stats.bytes) })}
           </p>
 
           <div className="mt-9 flex w-full flex-col items-center gap-2.5 sm:w-auto sm:flex-row sm:gap-3">
@@ -102,7 +111,7 @@ export default async function HomePage() {
                   <circle cx="12" cy="12" r="9" />
                   <path d="M15.2 8.8l-1.9 4.5-4.5 1.9 1.9-4.5 4.5-1.9Z" strokeLinejoin="round" />
                 </svg>
-                探索广场
+                {t.hero_explore}
               </Link>
             )}
 
@@ -115,7 +124,7 @@ export default async function HomePage() {
                 <path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5" strokeLinecap="round" strokeLinejoin="round" />
                 <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" strokeLinecap="round" />
               </svg>
-              立刻上传
+              {t.hero_upload}
             </Link>
 
             <Link
@@ -127,28 +136,28 @@ export default async function HomePage() {
                 <circle cx="12" cy="8.5" r="3.5" />
                 <path d="M4.5 20c.8-3.6 3.9-5.6 7.5-5.6s6.7 2 7.5 5.6" strokeLinecap="round" />
               </svg>
-              用户中心
+              {t.hero_center}
             </Link>
           </div>
         </main>
 
         <footer className="pb-7 text-center text-[11px] text-white/30">
-          版权所有 © {new Date().getFullYear()} {site.siteName}
+          {t.copyright} © {new Date().getFullYear()} {site.siteName}
           <span className="mx-2 text-white/15">·</span>
           <Link href="/upload" className="transition hover:text-white/55">
-            临时上传
+            {t.footer_upload}
           </Link>
           {site.exploreEnabled && (
             <>
               <span className="mx-2 text-white/15">·</span>
               <Link href="/explore" className="transition hover:text-white/55">
-                广场
+                {t.footer_explore}
               </Link>
             </>
           )}
           <span className="mx-2 text-white/15">·</span>
           <Link href="/docs" className="transition hover:text-white/55">
-            接口文档
+            {t.footer_api}
           </Link>
         </footer>
       </div>

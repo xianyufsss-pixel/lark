@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useWorkspace } from './Workspace';
+import { ImageEditor } from './ImageEditor';
 import { toast } from '@/lib/toast';
 import { formatBytes } from '@/lib/utils';
 
@@ -18,6 +19,8 @@ type QueueItem = {
 
 type UploaderValue = {
   open: () => void;
+  /** 先裁剪/旋转再上传 */
+  openEditor: () => void;
   enqueue: (files: File[]) => void;
 };
 
@@ -36,10 +39,12 @@ export function UploaderProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<QueueItem[]>([]);
   const [dragging, setDragging] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [editing, setEditing] = useState<File | null>(null);
 
   const itemsRef = useRef<QueueItem[]>([]);
   const runningRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const editorInputRef = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
   const hideTimer = useRef<number | null>(null);
 
@@ -55,9 +60,12 @@ export function UploaderProvider({ children }: { children: React.ReactNode }) {
     [commit],
   );
 
-  const uploadOne = useCallback(
+  /** 分片大小与后端 /api/v2/upload/chunk 的单片上限保持一致 */
+  const CHUNK_SIZE = 4 * 1024 * 1024;
+
+  const direct = useCallback(
     (item: QueueItem) =>
-      new Promise<void>((resolve) => {
+      new Promise<{ ok: boolean; message?: string }>((resolve) => {
         const xhr = new XMLHttpRequest();
         xhr.open('POST', '/api/v2/upload');
         xhr.upload.onprogress = (e) => {
@@ -73,27 +81,127 @@ export function UploaderProvider({ children }: { children: React.ReactNode }) {
             /* ignore */
           }
           if (xhr.status >= 200 && xhr.status < 300 && json?.status === 'success') {
-            const dedupe = json?.data?.dedupe === true;
-            patch(item.id, {
-              status: 'done',
-              progress: 100,
-              message: dedupe ? '已存在，秒传完成' : '上传完成',
-            });
+            resolve({ ok: true, message: json?.data?.dedupe === true ? '已存在，秒传完成' : '上传完成' });
           } else {
-            const msg = json?.message || `上传失败（${xhr.status}）`;
-            patch(item.id, { status: 'error', message: msg });
+            resolve({ ok: false, message: json?.message || `上传失败（${xhr.status}）` });
           }
-          resolve();
         };
-        xhr.onerror = () => {
-          patch(item.id, { status: 'error', message: '网络错误，请重试' });
-          resolve();
-        };
+        xhr.onerror = () => resolve({ ok: false, message: '网络错误，请重试' });
         const fd = new FormData();
         fd.append('file', item.file);
         xhr.send(fd);
       }),
     [patch],
+  );
+
+  /** 文件指纹：同名同大小同修改时间视为同一次上传，用于断点续传 */
+  const fingerprint = async (file: File) => {
+    const raw = `${file.name}|${file.size}|${file.lastModified}`;
+    // 非安全上下文（http + 内网 IP）拿不到 crypto.subtle，退化成 FNV-1a
+    if (!globalThis.crypto?.subtle) {
+      let h1 = 0x811c9dc5;
+      let h2 = 0x01000193;
+      for (let i = 0; i < raw.length; i += 1) {
+        h1 = (h1 ^ raw.charCodeAt(i)) * 0x01000193;
+        h2 = (h2 ^ (raw.charCodeAt(i) + i)) * 0x85ebca6b;
+      }
+      const hex = (n: number) => (n >>> 0).toString(16).padStart(8, '0');
+      return `${hex(h1)}${hex(h2)}${hex(h1 ^ h2)}${hex(h1 + h2)}`;
+    }
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw));
+    return Array.from(new Uint8Array(buf))
+      .slice(0, 16)
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  };
+
+  const sendChunk = async (uploadId: string, index: number, total: number, blob: Blob) => {
+    const fd = new FormData();
+    fd.append('upload_id', uploadId);
+    fd.append('index', String(index));
+    fd.append('total', String(total));
+    fd.append('chunk', blob, 'part');
+    const res = await fetch('/api/v2/upload/chunk', { method: 'POST', body: fd });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || json?.status !== 'success') {
+      throw new Error(json?.message || `分片 ${index + 1} 上传失败`);
+    }
+  };
+
+  const chunked = useCallback(
+    async (item: QueueItem): Promise<{ ok: boolean; message?: string }> => {
+      const { file } = item;
+      const total = Math.max(1, Math.ceil(file.size / CHUNK_SIZE));
+      const uploadId = await fingerprint(file);
+
+      let have = new Set<number>();
+      try {
+        const res = await fetch(`/api/v2/upload/chunk?upload_id=${uploadId}`, { cache: 'no-store' });
+        const json = await res.json();
+        if (json?.status === 'success') have = new Set<number>(json.data.received ?? []);
+      } catch {
+        /* 拿不到续传状态就从头传 */
+      }
+
+      const resumed = have.size;
+      let sent = 0;
+      for (let i = 0; i < total; i += 1) {
+        const start = i * CHUNK_SIZE;
+        const end = Math.min(file.size, start + CHUNK_SIZE);
+        const part = file.slice(start, end);
+        if (have.has(i)) {
+          sent += part.size;
+          patch(item.id, { progress: Math.round((sent / file.size) * 96) });
+          continue;
+        }
+        let lastErr: unknown = null;
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          try {
+            await sendChunk(uploadId, i, total, part);
+            lastErr = null;
+            break;
+          } catch (err) {
+            lastErr = err;
+            if (attempt < 2) await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+          }
+        }
+        if (lastErr) {
+          const done = have.size + i;
+          return { ok: false, message: `已传 ${done}/${total} 片，重新选择同一文件可续传` };
+        }
+        sent += part.size;
+        patch(item.id, { progress: Math.round((sent / file.size) * 96) });
+      }
+
+      patch(item.id, { progress: 97, message: resumed > 0 ? `已续传 ${resumed} 片，正在合并…` : '正在合并分片…' });
+
+      const res = await fetch('/api/v2/upload/finish', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ upload_id: uploadId, filename: file.name, size: file.size, total }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.status !== 'success') {
+        return { ok: false, message: json?.message || '合并失败，请重试' };
+      }
+      return {
+        ok: true,
+        message: json?.data?.dedupe === true ? '已存在，秒传完成' : resumed > 0 ? `续传完成（复用 ${resumed} 片）` : '分片上传完成',
+      };
+    },
+    [patch],
+  );
+
+  const uploadOne = useCallback(
+    async (item: QueueItem) => {
+      const res = item.file.size > CHUNK_SIZE ? await chunked(item) : await direct(item);
+      if (res.ok) {
+        patch(item.id, { status: 'done', progress: 100, message: res.message });
+      } else {
+        patch(item.id, { status: 'error', message: res.message });
+      }
+    },
+    [chunked, direct, patch],
   );
 
   const pump = useCallback(async () => {
@@ -151,6 +259,7 @@ export function UploaderProvider({ children }: { children: React.ReactNode }) {
   );
 
   const open = useCallback(() => inputRef.current?.click(), []);
+  const openEditor = useCallback(() => editorInputRef.current?.click(), []);
 
   // 拖拽到窗口任意位置
   useEffect(() => {
@@ -206,8 +315,31 @@ export function UploaderProvider({ children }: { children: React.ReactNode }) {
   const done = items.filter((i) => i.status === 'done').length;
 
   return (
-    <Ctx.Provider value={{ open, enqueue }}>
+    <Ctx.Provider value={{ open, openEditor, enqueue }}>
       {children}
+
+      <input
+        ref={editorInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          const picked = e.target.files?.[0];
+          if (picked) setEditing(picked);
+          e.target.value = '';
+        }}
+      />
+
+      {editing && (
+        <ImageEditor
+          file={editing}
+          onCancel={() => setEditing(null)}
+          onApply={(edited) => {
+            setEditing(null);
+            enqueue([edited]);
+          }}
+        />
+      )}
 
       <input
         ref={inputRef}
@@ -303,7 +435,21 @@ export function UploaderProvider({ children }: { children: React.ReactNode }) {
                       </span>
                     </div>
                     {it.status === 'error' && it.message && (
-                      <div className="mt-1 truncate text-[10.5px] text-danger">{it.message}</div>
+                      <div className="mt-1 flex items-center justify-between gap-2">
+                        <span className="truncate text-[10.5px] text-danger">{it.message}</span>
+                        <button
+                          onClick={() => {
+                            patch(it.id, { status: 'queued', progress: 0, message: undefined });
+                            void pump();
+                          }}
+                          className="shrink-0 rounded-md border border-line px-1.5 py-0.5 text-[10px] text-ink-soft transition hover:border-accent/40 hover:text-accent"
+                        >
+                          重试
+                        </button>
+                      </div>
+                    )}
+                    {it.status === 'uploading' && it.message && (
+                      <div className="mt-1 truncate text-[10.5px] text-muted">{it.message}</div>
                     )}
                   </div>
                 </div>

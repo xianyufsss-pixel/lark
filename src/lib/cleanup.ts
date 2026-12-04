@@ -2,6 +2,7 @@ import { and, inArray, isNotNull, lt, sql } from 'drizzle-orm';
 import { db } from './db';
 import { auditLogs, images, shares, users } from './db/schema';
 import { releaseFiles } from './maintenance';
+import { gcStaleChunks } from './chunks';
 
 const BATCH = 200;
 
@@ -61,6 +62,9 @@ export async function runCleanup() {
     await db.delete(shares).where(inArray(shares.id, staleShares.map((s) => s.id)));
   }
 
+  // 上传中断残留的分片目录（超过 24h）
+  const removedChunks = await gcStaleChunks().catch(() => 0);
+
   if (removedImages > 0) {
     db.insert(auditLogs)
       .values({
@@ -71,7 +75,7 @@ export async function runCleanup() {
       .run();
   }
 
-  return { images: removedImages, shares: staleShares.length };
+  return { images: removedImages, shares: staleShares.length, chunks: removedChunks };
 }
 
 let loopStarted = false;

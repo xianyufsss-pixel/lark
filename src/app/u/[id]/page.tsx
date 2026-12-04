@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { getSessionUser } from '@/lib/auth';
 import { getSiteConfig } from '@/lib/settings';
+import { getI18n } from '@/lib/i18n';
 import { getPublicProfile, listPublicPhotos } from '@/lib/gallery';
 import { formatBytes, formatDate } from '@/lib/utils';
 import { SiteHeader, SiteFooter } from '@/components/site/SiteHeader';
@@ -15,6 +16,7 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
   if (!Number.isFinite(userId)) notFound();
 
   const site = await getSiteConfig();
+  const { lang } = await getI18n();
   if (!site.exploreEnabled) redirect('/');
 
   const me = await getSessionUser();
@@ -25,7 +27,7 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
 
   return (
     <div className="min-h-dvh bg-canvas">
-      <SiteHeader siteName={site.siteName} signedIn={!!me} exploreEnabled />
+      <SiteHeader siteName={site.siteName} signedIn={!!me} exploreEnabled notice={site.notice} lang={lang} />
 
       <main className="mx-auto max-w-[1200px] px-5 py-10">
         <div className="flex flex-wrap items-center gap-4">
