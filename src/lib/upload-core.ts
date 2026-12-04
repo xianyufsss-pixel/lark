@@ -9,6 +9,7 @@ import { hashBuffer } from './crypto';
 import { buildPathname, sanitizePathname } from './utils';
 import { getSiteConfig } from './settings';
 import { applyWatermark } from './watermark';
+import { normalizeTags, setImageTags } from './tags';
 
 export type UploadInput = {
   user: User;
@@ -20,6 +21,8 @@ export type UploadInput = {
   isPublic?: boolean;
   /** 秒传复用：游客上传应关闭，避免把别人的图片记录当成本次上传结果 */
   allowDedupe?: boolean;
+  /** 逗号分隔的标签，上传时一并写入 */
+  tags?: string;
 };
 
 export type UploadOutcome =
@@ -72,7 +75,10 @@ export async function storeImage(input: UploadInput): Promise<UploadOutcome> {
 
     if (existing) {
       const storage = (await resolveStorage(user, existing.storageId)) ?? null;
-      if (storage) return { ok: true, image: existing, storage, dedupe: true };
+      if (storage) {
+        if (input.tags) setImageTags(existing.id, normalizeTags(input.tags));
+        return { ok: true, image: existing, storage, dedupe: true };
+      }
     }
   }
 
@@ -147,6 +153,8 @@ export async function storeImage(input: UploadInput): Promise<UploadOutcome> {
     .set({ capacityUsed: sql`${users.capacityUsed} + ${body.length}` })
     .where(eq(users.id, user.id))
     .run();
+
+  if (input.tags) setImageTags(inserted.id, normalizeTags(input.tags));
 
   return { ok: true, image: inserted, storage, dedupe: false };
 }

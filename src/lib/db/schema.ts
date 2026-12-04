@@ -201,3 +201,17 @@ export const reports = sqliteTable('reports', {
 
 export type Like = typeof likes.$inferSelect;
 export type Report = typeof reports.$inferSelect;
+
+/** 标签：名字全局唯一 */
+export const tags = sqliteTable('tags', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  name: text('name').notNull().unique(),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const imageTags = sqliteTable('image_tags', {
+  imageId: integer('image_id').notNull(),
+  tagId: integer('tag_id').notNull(),
+});
+
+export type Tag = typeof tags.$inferSelect;

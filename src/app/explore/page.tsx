@@ -6,12 +6,13 @@ import { galleryStats, listPublicPhotos } from '@/lib/gallery';
 import { decorateLikes, voterOf } from '@/lib/social';
 import { headers } from 'next/headers';
 import { PhotoGrid } from '@/components/site/PhotoGrid';
+import { popularTags } from '@/lib/tags';
 import { SiteFooter } from '@/components/site/SiteHeader';
 import { Logo } from '@/components/Logo';
 
 export const dynamic = 'force-dynamic';
 
-type SearchParams = Promise<{ q?: string; sort?: string }>;
+type SearchParams = Promise<{ q?: string; sort?: string; tag?: string }>;
 
 const ICON = 'flex h-8 w-8 items-center justify-center rounded-full text-ink-soft transition hover:bg-black/[0.05]';
 
@@ -23,10 +24,12 @@ export default async function ExplorePage({ searchParams }: { searchParams: Sear
   const sp = await searchParams;
   const q = sp.q?.trim() || '';
   const sort = sp.sort === 'random' ? 'random' : 'new';
+  const tag = sp.tag?.trim() || '';
 
-  const [stats, raw] = await Promise.all([
+  const [stats, raw, hotTags] = await Promise.all([
     galleryStats(),
-    listPublicPhotos({ page: 1, perPage: 30, q: q || undefined, sort }),
+    listPublicPhotos({ page: 1, perPage: 30, q: q || undefined, sort, tag: tag || undefined }),
+    Promise.resolve(popularTags(16)),
   ]);
 
   const items = await decorateLikes(raw.items, voterOf(user?.id, await headers()));
@@ -106,6 +109,45 @@ export default async function ExplorePage({ searchParams }: { searchParams: Sear
             ))}
           </div>
         </div>
+
+        {hotTags.length > 0 && (
+          <div className="mx-auto mb-5 flex max-w-[860px] flex-wrap items-center justify-center gap-1.5">
+            <span className="mr-1 text-[11px] text-muted">热门标签</span>
+            <Link
+              href={`/explore?sort=${sort}${q ? `&q=${encodeURIComponent(q)}` : ''}`}
+              className={`rounded-full px-2.5 py-1 text-[11.5px] transition ${
+                !tag ? 'bg-ink text-white' : 'bg-white text-ink-soft ring-1 ring-line hover:bg-[#f2f0ea]'
+              }`}
+            >
+              全部
+            </Link>
+            {hotTags.map((t) => (
+              <Link
+                key={t.name}
+                href={`/explore?tag=${encodeURIComponent(t.name)}&sort=${sort}`}
+                className={`rounded-full px-2.5 py-1 text-[11.5px] transition ${
+                  tag === t.name
+                    ? 'bg-ink text-white'
+                    : 'bg-white text-ink-soft ring-1 ring-line hover:bg-[#f2f0ea]'
+                }`}
+              >
+                {t.name}
+                <span className="ml-1 text-[10px] opacity-55">{t.count}</span>
+              </Link>
+            ))}
+          </div>
+        )}
+
+        {tag && (
+          <div className="mx-auto mb-4 flex max-w-[720px] items-center gap-2 text-[12px] text-muted">
+            <span>
+              标签 <span className="font-medium text-ink">#{tag}</span> · {result.total} 张
+            </span>
+            <Link href={`/explore?sort=${sort}`} className="text-[11px] underline-offset-2 hover:text-ink hover:underline">
+              清除
+            </Link>
+          </div>
+        )}
 
         {q && (
           <div className="mx-auto mb-5 flex max-w-[720px] items-center gap-2 text-[12px] text-muted">

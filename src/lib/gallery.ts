@@ -1,7 +1,8 @@
-import { and, desc, eq, gt, isNull, like, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, like, or, sql } from 'drizzle-orm';
 import { db } from './db';
 import { albums, images, storages, users } from './db/schema';
 import { storageUrl } from './drivers';
+import { imageIdsByTag } from './tags';
 
 export type PublicPhoto = {
   id: number;
@@ -102,6 +103,7 @@ export type GalleryQuery = {
   q?: string;
   sort?: 'new' | 'random';
   authorId?: number;
+  tag?: string;
 };
 
 export async function listPublicPhotos(query: GalleryQuery = {}) {
@@ -110,6 +112,10 @@ export async function listPublicPhotos(query: GalleryQuery = {}) {
 
   const conds = [publicCondition()];
   if (query.authorId) conds.push(eq(images.userId, query.authorId));
+  if (query.tag) {
+    const ids = imageIdsByTag(query.tag);
+    conds.push(ids.length ? inArray(images.id, ids) : sql`0 = 1`);
+  }
   if (query.q) {
     const kw = `%${query.q.trim()}%`;
     conds.push(or(like(images.filename, kw), like(users.name, kw))!);

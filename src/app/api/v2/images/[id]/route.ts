@@ -5,6 +5,7 @@ import { images, storages, users } from '@/lib/db/schema';
 import { getAuthFromRequest } from '@/lib/auth';
 import { releaseFiles } from '@/lib/maintenance';
 import { apiError, apiOk, requestOrigin } from '@/lib/utils';
+import { normalizeTags, setImageTags } from '@/lib/tags';
 import { serializeImage } from '@/lib/serialize';
 
 export const runtime = 'nodejs';
@@ -32,6 +33,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
     filename?: string;
     album_id?: number | null;
     is_public?: boolean;
+    tags?: string | string[];
   };
 
   const patch: Record<string, unknown> = {};
@@ -41,9 +43,17 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   if (body.album_id !== undefined) patch.albumId = body.album_id ? Number(body.album_id) : null;
   if (body.is_public !== undefined) patch.isPublic = body.is_public ? 1 : 0;
 
-  if (Object.keys(patch).length === 0) return apiError('没有需要更新的字段', 422);
+  // 标签单独存关联表，不参与上面的 images 更新
+  if (body.tags !== undefined) setImageTags(Number(id), normalizeTags(body.tags));
 
-  const [updated] = await db.update(images).set(patch).where(eq(images.id, Number(id))).returning();
+  if (Object.keys(patch).length === 0 && body.tags === undefined) {
+    return apiError('没有需要更新的字段', 422);
+  }
+
+  const [updated] =
+    Object.keys(patch).length > 0
+      ? await db.update(images).set(patch).where(eq(images.id, Number(id))).returning()
+      : await db.select().from(images).where(eq(images.id, Number(id))).limit(1);
   const [storage] = await db.select().from(storages).where(eq(storages.id, updated.storageId)).limit(1);
 
   return apiOk(serializeImage(updated, storage ?? null, requestOrigin(req)));

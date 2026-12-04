@@ -13,6 +13,7 @@ import { PhotoActions } from '@/components/site/PhotoActions';
 import { PhotoGrid } from '@/components/site/PhotoGrid';
 import { LikeButton, ReportEntry } from '@/components/site/Social';
 import { decorateLikes, voterOf } from '@/lib/social';
+import { getImageTags } from '@/lib/tags';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,6 +49,7 @@ export default async function PhotoPage({ params }: { params: Promise<{ id: stri
   }
 
   const [decorated] = await decorateLikes([photo], voterOf(user?.id, await headers()));
+  const photoTags = getImageTags(photo.id);
   const related = await relatedPhotos(photo, 10);
 
   const info = [
@@ -152,6 +154,20 @@ export default async function PhotoPage({ params }: { params: Promise<{ id: stri
                 bbcode={`[img]${photo.url}[/img]`}
               />
             </div>
+
+            {photoTags.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 px-1">
+                {photoTags.map((t) => (
+                  <Link
+                    key={t}
+                    href={`/explore?tag=${encodeURIComponent(t)}`}
+                    className="rounded-full bg-[#f2f0ea] px-2 py-0.5 text-[10.5px] text-ink-soft transition hover:bg-[#e8e5dd]"
+                  >
+                    #{t}
+                  </Link>
+                ))}
+              </div>
+            )}
 
             <p className="px-1 text-[10.5px] leading-relaxed text-muted">
               公开图片，任何人获得链接都可以访问。若你是作者且不希望展示，可在图片库中设为私有。

@@ -1,4 +1,5 @@
 export type ApiImage = {
+  tags?: string[];
   id: number;
   filename: string;
   pathname: string;

@@ -31,11 +31,13 @@ export function ImageDrawer({
   const [filename, setFilename] = useState('');
   const [saving, setSaving] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [tagText, setTagText] = useState('');
 
   useEffect(() => {
     if (image) {
       setFormat('url');
       setFilename(image.filename);
+      setTagText((image.tags ?? []).join(', '));
     }
   }, [image]);
 
@@ -209,6 +211,25 @@ export function ImageDrawer({
                   </option>
                 ))}
               </select>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-[11.5px] font-medium text-muted">标签</label>
+              <div className="flex gap-2">
+                <input
+                  value={tagText}
+                  onChange={(e) => setTagText(e.target.value)}
+                  className="input h-9 text-[12.5px]"
+                  placeholder="逗号分隔，最多 8 个"
+                />
+                <button
+                  onClick={() => void patch({ tags: tagText }, '标签已更新')}
+                  disabled={saving}
+                  className="btn-outline h-9 shrink-0 px-3 text-[12px]"
+                >
+                  保存
+                </button>
+              </div>
             </div>
 
             <div className="flex items-center justify-between rounded-xl border border-line px-3.5 py-3">

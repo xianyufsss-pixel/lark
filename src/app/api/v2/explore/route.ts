@@ -23,6 +23,7 @@ export async function GET(req: NextRequest) {
     q: sp.get('q')?.trim() || undefined,
     sort: sp.get('sort') === 'random' ? 'random' : 'new',
     authorId: Number(sp.get('author')) || undefined,
+    tag: sp.get('tag')?.trim() || undefined,
   });
 
   const auth = await getAuthFromRequest(req);

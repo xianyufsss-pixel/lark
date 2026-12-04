@@ -8,6 +8,7 @@ import { releaseFiles } from '@/lib/maintenance';
 import { apiError, apiOk, paginate, requestOrigin } from '@/lib/utils';
 import { serializeImage } from '@/lib/serialize';
 import { logAction } from '@/lib/audit';
+import { tagsForImages } from '@/lib/tags';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -78,10 +79,13 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  const tagMap = tagsForImages(rows.map((r) => r.id));
+
   return apiOk({
     data: rows.map((r) => ({
       ...serializeImage(r, storageMap.get(r.storageId) ?? null, origin),
       owner: ownerMap.get(r.userId) ?? null,
+      tags: tagMap.get(r.id) ?? [],
     })),
     meta: paginate(page, perPage, total),
   });

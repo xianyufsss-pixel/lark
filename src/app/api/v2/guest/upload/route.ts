@@ -51,6 +51,7 @@ export async function POST(req: NextRequest) {
     file,
     isPublic: true,
     allowDedupe: false,
+    tags: String(form.get('tags') ?? ''),
   });
 
   if (!result.ok) return apiError(result.message);

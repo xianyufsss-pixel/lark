@@ -74,6 +74,7 @@ export async function POST(req: NextRequest) {
     albumId,
     storageId: requestedStorage,
     isPublic: publicRaw === null ? undefined : String(publicRaw) !== '0',
+    tags: String(form.get('tags') ?? ''),
   });
 
   if (!result.ok) return apiError(result.message);
