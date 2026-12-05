@@ -1,7 +1,8 @@
 export function Logo({ className = '', inverted = false }: { className?: string; inverted?: boolean }) {
   return (
     <div
-      className={`flex items-center justify-center rounded-[11px] ${
+      data-lark-logo=""
+      className={`flex items-center justify-center overflow-hidden rounded-[11px] ${
         inverted ? 'bg-white text-ink' : 'bg-ink text-white'
       } ${className}`}
     >

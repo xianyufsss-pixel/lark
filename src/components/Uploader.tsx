@@ -17,6 +17,8 @@ type QueueItem = {
   message?: string;
 };
 
+type StorageOption = { id: number; name: string; driver: string };
+
 type UploaderValue = {
   open: () => void;
   /** 先裁剪/旋转再上传 */
@@ -40,8 +42,25 @@ export function UploaderProvider({ children }: { children: React.ReactNode }) {
   const [dragging, setDragging] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [editing, setEditing] = useState<File | null>(null);
+  const [storages, setStorages] = useState<StorageOption[]>([]);
+  const [selectedStorage, setSelectedStorage] = useState<number>(0);
+
+  useEffect(() => {
+    fetch('/api/v2/storages', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((json) => {
+        if (json?.status === 'success' && Array.isArray(json.data)) {
+          setStorages(json.data.map((s: StorageOption) => ({ id: s.id, name: s.name, driver: s.driver })));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const itemsRef = useRef<QueueItem[]>([]);
+  const storageRef = useRef<number>(0);
+  useEffect(() => {
+    storageRef.current = selectedStorage;
+  }, [selectedStorage]);
   const runningRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const editorInputRef = useRef<HTMLInputElement>(null);
@@ -89,6 +108,7 @@ export function UploaderProvider({ children }: { children: React.ReactNode }) {
         xhr.onerror = () => resolve({ ok: false, message: '网络错误，请重试' });
         const fd = new FormData();
         fd.append('file', item.file);
+        if (storageRef.current) fd.append('storage_id', String(storageRef.current));
         xhr.send(fd);
       }),
     [patch],
@@ -178,7 +198,13 @@ export function UploaderProvider({ children }: { children: React.ReactNode }) {
       const res = await fetch('/api/v2/upload/finish', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ upload_id: uploadId, filename: file.name, size: file.size, total }),
+        body: JSON.stringify({
+          upload_id: uploadId,
+          filename: file.name,
+          size: file.size,
+          total,
+          ...(storageRef.current ? { storage_id: storageRef.current } : {}),
+        }),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || json?.status !== 'success') {
@@ -410,6 +436,24 @@ export function UploaderProvider({ children }: { children: React.ReactNode }) {
               </button>
             </div>
           </div>
+
+          {!collapsed && storages.length > 1 && (
+            <div className="flex items-center gap-2 border-b border-line-soft px-3 py-2">
+              <span className="shrink-0 text-[11px] text-muted">存储策略</span>
+              <select
+                value={selectedStorage}
+                onChange={(e) => setSelectedStorage(Number(e.target.value))}
+                className="min-w-0 flex-1 rounded-md border border-line bg-surface px-2 py-1 text-[11.5px] text-ink outline-none"
+              >
+                <option value={0}>默认策略</option>
+                {storages.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {!collapsed && (
             <div className="max-h-[280px] overflow-y-auto p-2">

@@ -174,3 +174,219 @@ body {
   background-size: 600px 100%;
   animation: lark-shimmer 1.4s linear infinite;
 }
+
+/* 独立页面 Markdown 渲染 */
+.prose-lark { color: var(--color-ink-soft); font-size: 14px; line-height: 1.9; }
+.prose-lark .md-h1 { font-size: 24px; font-weight: 600; color: var(--color-ink); margin: 28px 0 12px; }
+.prose-lark .md-h2 { font-size: 20px; font-weight: 600; color: var(--color-ink); margin: 24px 0 10px; }
+.prose-lark .md-h3 { font-size: 17px; font-weight: 600; color: var(--color-ink); margin: 20px 0 8px; }
+.prose-lark .md-h4 { font-size: 15px; font-weight: 600; color: var(--color-ink); margin: 16px 0 8px; }
+.prose-lark .md-p { margin: 8px 0; }
+.prose-lark .md-gap { height: 10px; }
+.prose-lark a { color: var(--color-accent); text-decoration: underline; text-underline-offset: 2px; }
+.prose-lark .md-inline { background: #efede7; padding: 1px 5px; border-radius: 4px; font-size: 12.5px; font-family: ui-monospace, monospace; }
+.prose-lark .md-code { display: block; background: #1a1a1f; color: #e6e4de; padding: 16px; border-radius: 12px; overflow-x: auto; font-size: 12.5px; line-height: 1.7; margin: 16px 0; }
+
+/* ============ 暗黑主题 ============ */
+[data-theme='dark'] {
+  --color-canvas: #141418;
+  --color-surface: #1e1e24;
+  --color-ink: #f0efeb;
+  --color-ink-soft: #b8b7c0;
+  --color-muted: #85848f;
+  --color-line: #33333b;
+  --color-line-soft: #2a2a31;
+  --color-accent-soft: #2b2a4a;
+  --color-danger-soft: #3a2222;
+  color-scheme: dark;
+}
+[data-theme='dark'] body { background: var(--color-canvas); color: var(--color-ink); }
+/* 覆盖常见硬编码浅色底 */
+[data-theme='dark'] .bg-\[\#faf9f6\],
+[data-theme='dark'] .bg-\[\#fbfaf7\],
+[data-theme='dark'] .bg-\[\#faf9f5\],
+[data-theme='dark'] .bg-\[\#f0eee9\],
+[data-theme='dark'] .bg-\[\#efede7\],
+[data-theme='dark'] .bg-\[\#f2f0ea\] { background-color: #1e1e24; }
+[data-theme='dark'] .bg-\[\#ebe9e3\] { background-color: #2a2a31; }
+[data-theme='dark'] .text-white\/55,
+[data-theme='dark'] .text-white\/35,
+[data-theme='dark'] .text-white\/60 { color: rgba(240,239,235,0.6); }
+[data-theme='dark'] .border-white\/12 { border-color: rgba(255,255,255,0.12); }
+[data-theme='dark'] .bg-white\/\[0\.06\] { background-color: rgba(255,255,255,0.06); }
+[data-theme='dark'] .card { background: var(--color-surface); }
+[data-theme='dark'] input,
+[data-theme='dark'] select,
+[data-theme='dark'] textarea { background: #23232a; color: var(--color-ink); border-color: var(--color-line); }
+[data-theme='dark'] code { color: var(--color-ink); }
+
+/* ============ 前台主题包 ============ */
+/* classic：经典兰空风 —— 深海蓝主页、暖金色点缀 */
+[data-pack='classic'] {
+  --color-accent: #2f6fed;
+  --color-accent-soft: #e8effd;
+}
+[data-pack='classic']:root,
+html[data-pack='classic'] body {
+  background: #f2f5fb;
+}
+html[data-pack='classic'] .card {
+  background: #ffffff;
+  border-color: #e2e8f2;
+}
+html[data-pack='classic'] .btn-primary {
+  background: #2f6fed;
+}
+html[data-pack='classic'] .bg-\[\#fbfaf7\],
+html[data-pack='classic'] .bg-\[\#faf9f6\],
+html[data-pack='classic'] .bg-\[\#f0eee9\] {
+  background-color: #ffffff;
+}
+html[data-pack='classic'] .bg-\[\#efede7\] {
+  background-color: #eef2f9;
+}
+
+/* midnight：暗夜 —— 常驻深色前台（不含 data-theme=dark 也生效），紫罗兰点缀 */
+html[data-pack='midnight'] {
+  --color-canvas: #121217;
+  --color-surface: #1b1b22;
+  --color-ink: #eceaf2;
+  --color-ink-soft: #b4b2c2;
+  --color-muted: #7f7d8e;
+  --color-line: #30303a;
+  --color-line-soft: #26262f;
+  --color-accent: #8f7bff;
+  --color-accent-soft: #2a2545;
+  color-scheme: dark;
+}
+html[data-pack='midnight'] body {
+  background: radial-gradient(1200px 600px at 50% -10%, #221c3a 0%, #121217 55%);
+  color: var(--color-ink);
+}
+html[data-pack='midnight'] .card {
+  background: var(--color-surface);
+}
+html[data-pack='midnight'] .bg-\[\#fbfaf7\],
+html[data-pack='midnight'] .bg-\[\#faf9f6\],
+html[data-pack='midnight'] .bg-\[\#f0eee9\],
+html[data-pack='midnight'] .bg-\[\#efede7\],
+html[data-pack='midnight'] .bg-\[\#f2f0ea\] {
+  background-color: #23232c;
+}
+html[data-pack='midnight'] .bg-\[\#ebe9e3\] {
+  background-color: #30303a;
+}
+html[data-pack='midnight'] input,
+html[data-pack='midnight'] select,
+html[data-pack='midnight'] textarea {
+  background: #20202a;
+  color: var(--color-ink);
+  border-color: var(--color-line);
+}
+html[data-pack='midnight'] .btn-primary {
+  background: var(--color-accent);
+}
+
+/* ============ 扩展主题包：sakura / forest / ocean / mono / sunset ============ */
+/* 通用浅色底覆盖，避免各包遗漏硬编码底色 */
+html[data-pack='sakura'] .bg-\[\#fbfaf7\],
+html[data-pack='sakura'] .bg-\[\#faf9f6\],
+html[data-pack='sakura'] .bg-\[\#f0eee9\],
+html[data-pack='forest'] .bg-\[\#fbfaf7\],
+html[data-pack='forest'] .bg-\[\#faf9f6\],
+html[data-pack='forest'] .bg-\[\#f0eee9\],
+html[data-pack='ocean'] .bg-\[\#fbfaf7\],
+html[data-pack='ocean'] .bg-\[\#faf9f6\],
+html[data-pack='ocean'] .bg-\[\#f0eee9\],
+html[data-pack='sunset'] .bg-\[\#fbfaf7\],
+html[data-pack='sunset'] .bg-\[\#faf9f6\],
+html[data-pack='sunset'] .bg-\[\#f0eee9\] { background-color: var(--color-surface); }
+
+/* sakura：樱花 —— 柔和粉白，玫瑰红点缀 */
+html[data-pack='sakura'] {
+  --color-canvas: #fdf7f8;
+  --color-surface: #ffffff;
+  --color-ink: #3a2430;
+  --color-ink-soft: #6b4c59;
+  --color-muted: #a1848e;
+  --color-line: #f2dde3;
+  --color-line-soft: #f8ebee;
+  --color-accent: #d4567f;
+  --color-accent-hover: #bd4469;
+  --color-accent-soft: #fdeaf0;
+}
+html[data-pack='sakura'] body { background: var(--color-canvas); color: var(--color-ink); }
+html[data-pack='sakura'] .card,
+html[data-pack='sakura'] .btn-primary { background: var(--color-surface); }
+
+/* forest：森林 —— 苔绿米白，松绿点缀 */
+html[data-pack='forest'] {
+  --color-canvas: #f5f7f2;
+  --color-surface: #ffffff;
+  --color-ink: #1e2b22;
+  --color-ink-soft: #4c5f52;
+  --color-muted: #839487;
+  --color-line: #dce6da;
+  --color-line-soft: #edf2eb;
+  --color-accent: #2f7d54;
+  --color-accent-hover: #276845;
+  --color-accent-soft: #e6f3eb;
+}
+html[data-pack='forest'] body { background: var(--color-canvas); color: var(--color-ink); }
+html[data-pack='forest'] .card,
+html[data-pack='forest'] .btn-primary { background: var(--color-surface); }
+
+/* ocean：海洋 —— 冷灰蓝，海蓝点缀 */
+html[data-pack='ocean'] {
+  --color-canvas: #f2f7fa;
+  --color-surface: #ffffff;
+  --color-ink: #16242e;
+  --color-ink-soft: #435968;
+  --color-muted: #7d94a2;
+  --color-line: #d9e6ee;
+  --color-line-soft: #ecf3f7;
+  --color-accent: #1479a8;
+  --color-accent-hover: #0f6289;
+  --color-accent-soft: #e2f1f8;
+}
+html[data-pack='ocean'] body { background: var(--color-canvas); color: var(--color-ink); }
+html[data-pack='ocean'] .card,
+html[data-pack='ocean'] .btn-primary { background: var(--color-surface); }
+
+/* mono：极简 —— 黑白灰，纯黑点缀 */
+html[data-pack='mono'] {
+  --color-canvas: #f7f7f7;
+  --color-surface: #ffffff;
+  --color-ink: #111114;
+  --color-ink-soft: #45454b;
+  --color-muted: #8a8a90;
+  --color-line: #e4e4e6;
+  --color-line-soft: #f0f0f1;
+  --color-accent: #1a1a1f;
+  --color-accent-hover: #000000;
+  --color-accent-soft: #ececed;
+  --radius-xl2: 8px;
+}
+html[data-pack='mono'] body { background: var(--color-canvas); color: var(--color-ink); }
+html[data-pack='mono'] .card,
+html[data-pack='mono'] .btn-primary { background: var(--color-surface); }
+
+/* sunset：暖阳 —— 奶油暖黄，橙红点缀 */
+html[data-pack='sunset'] {
+  --color-canvas: #fdf8f2;
+  --color-surface: #ffffff;
+  --color-ink: #33251b;
+  --color-ink-soft: #6b5340;
+  --color-muted: #a18a73;
+  --color-line: #f0e3d3;
+  --color-line-soft: #f8efe4;
+  --color-accent: #d9662b;
+  --color-accent-hover: #bf5220;
+  --color-accent-soft: #fdeadd;
+}
+html[data-pack='sunset'] body { background: var(--color-canvas); color: var(--color-ink); }
+html[data-pack='sunset'] .card,
+html[data-pack='sunset'] .btn-primary { background: var(--color-surface); }
+
+/* 自定义圆角：管理员设置 --lark-radius 时统一收紧卡片/按钮圆角 */
+html[style*='--lark-radius'] .card { border-radius: var(--lark-radius); }

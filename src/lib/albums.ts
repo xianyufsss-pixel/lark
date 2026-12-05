@@ -38,6 +38,6 @@ export async function albumImages(albumId: number) {
   return db
     .select()
     .from(images)
-    .where(and(eq(images.albumId, albumId), isNull(images.deletedAt)))
+    .where(and(eq(images.albumId, albumId), isNull(images.deletedAt), eq(images.reviewStatus, 'approved')))
     .orderBy(images.createdAt);
 }

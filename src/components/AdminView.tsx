@@ -10,8 +10,20 @@ import { SettingsPanel } from './admin/SettingsPanel';
 import { LogsPanel } from './admin/LogsPanel';
 import { AdminImagesPanel } from './admin/AdminImagesPanel';
 import { ReportsPanel } from './admin/ReportsPanel';
+import { ModerationPanel } from './admin/ModerationPanel';
+import { SecurityPanel } from './admin/SecurityPanel';
+import { BillingPanel } from './admin/BillingPanel';
+import { SupportPanel } from './admin/SupportPanel';
+import { WebhookPanel } from './admin/WebhookPanel';
+import { QueuePanel } from './admin/QueuePanel';
+
+type HealthEntry = { id: number; name: string; driver: string; ok: boolean; latency: number; message: string };
+
+type QuotaAlert = { id: number; name: string; used: number; max: number; percent: number };
 
 type Stats = {
+  health: { checkedAt: number; entries: HealthEntry[] } | null;
+  quota_alerts?: QuotaAlert[];
   totals: {
     images: number;
     bytes: number;
@@ -22,7 +34,11 @@ type Stats = {
     active_shares: number;
     today_uploads: number;
     guest_images: number;
+    pending_review: number;
+    views: number;
+    saved_bytes: number;
   };
+  days: number;
   trend: { day: string; count: number; bytes: number }[];
   storages: { id: number; name: string; driver: string; count: number; bytes: number }[];
   top_users: { id: number; name: string; email: string; count: number; bytes: number }[];
@@ -36,7 +52,13 @@ const TABS = [
   { key: 'groups', label: '角色组' },
   { key: 'storages', label: '存储' },
   { key: 'reports', label: '举报' },
+  { key: 'moderations', label: '违规记录' },
   { key: 'logs', label: '日志' },
+  { key: 'security', label: '安全' },
+  { key: 'billing', label: '商业化' },
+  { key: 'support', label: '工单内容' },
+  { key: 'webhooks', label: 'Webhook' },
+  { key: 'queue', label: '任务队列' },
   { key: 'settings', label: '系统设置' },
 ] as const;
 
@@ -50,6 +72,14 @@ const ACTION_LABELS: Record<string, string> = {
 
 export function AdminView({ currentUserId }: { currentUserId: number }) {
   const [tab, setTab] = useState<TabKey>('overview');
+  const [pending, setPending] = useState(0);
+
+  useEffect(() => {
+    void fetch('/api/v2/admin/images/review', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((j) => j?.status === 'success' && setPending(j.data.pending))
+      .catch(() => undefined);
+  }, [tab]);
 
   return (
     <div className="mx-auto max-w-[1060px] px-5 py-6 lg:px-10 lg:py-9">
@@ -71,21 +101,227 @@ export function AdminView({ currentUserId }: { currentUserId: number }) {
             )}
           >
             {t.label}
+            {t.key === 'images' && pending > 0 && (
+              <span className="ml-1 inline-flex h-[15px] min-w-[15px] items-center justify-center rounded-full bg-[#c0442f] px-1 text-[9.5px] font-medium leading-none text-white">
+                {pending > 99 ? '99+' : pending}
+              </span>
+            )}
             {tab === t.key && <span className="absolute inset-x-2 -bottom-px h-[2px] rounded-full bg-ink" />}
           </button>
         ))}
       </div>
 
       <div className="mt-6">
-        {tab === 'overview' && <Overview />}
+        {tab === 'overview' && <Overview onGoto={(k) => setTab(k)} />}
         {tab === 'images' && <AdminImagesPanel />}
         {tab === 'users' && <UsersPanel currentUserId={currentUserId} />}
         {tab === 'groups' && <GroupsPanel />}
         {tab === 'storages' && <StoragesPanel />}
         {tab === 'reports' && <ReportsPanel />}
+        {tab === 'moderations' && <ModerationPanel />}
         {tab === 'logs' && <LogsPanel />}
+        {tab === 'security' && <SecurityPanel />}
+        {tab === 'billing' && <BillingPanel />}
+        {tab === 'support' && <SupportPanel />}
+        {tab === 'webhooks' && <WebhookPanel />}
+        {tab === 'queue' && <QueuePanel />}
         {tab === 'settings' && <SettingsPanel />}
       </div>
+    </div>
+  );
+}
+
+/** 30 天上传趋势：纯 SVG 折线 + 面积，鼠标悬停显示当天数据 */
+function TrendPanel({
+  stats,
+  days,
+  onDays,
+}: {
+  stats: Stats;
+  days: number;
+  onDays: (n: number) => void;
+}) {
+  const [hover, setHover] = useState<number | null>(null);
+  const [metric, setMetric] = useState<'count' | 'bytes'>('count');
+
+  const points = stats.trend;
+  const values = points.map((p) => (metric === 'count' ? p.count : p.bytes));
+  const max = Math.max(1, ...values);
+
+  const W = 1000;
+  const H = 180;
+  const pad = 6;
+  const step = points.length > 1 ? (W - pad * 2) / (points.length - 1) : 0;
+  const xy = (i: number) => [pad + i * step, H - pad - (values[i] / max) * (H - pad * 2)] as const;
+
+  const line = points.map((_, i) => xy(i).join(',')).join(' ');
+  const area = `${pad},${H} ${line} ${pad + (points.length - 1) * step},${H}`;
+
+  const fmt = (v: number) => (metric === 'count' ? `${v} 张` : formatBytes(v));
+  const active = hover === null ? points.length - 1 : hover;
+
+  const totalBytes = Math.max(1, stats.storages.reduce((sum, s) => sum + s.bytes, 0));
+  const COLORS = ['#5b54ff', '#3f9c74', '#d9883d', '#4a86c8', '#b7597f', '#8a8a8a'];
+
+  let offset = 0;
+  const arcs = stats.storages.map((s, i) => {
+    const frac = s.bytes / totalBytes;
+    const arc = { ...s, frac, color: COLORS[i % COLORS.length], dash: frac * 100, offset };
+    offset += frac * 100;
+    return arc;
+  });
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[1.6fr_1fr]">
+      <section className="card p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-[13.5px] font-medium">上传趋势</h2>
+            <p className="mt-0.5 text-[10.5px] text-muted">
+              {points[active]?.day} · {fmt(values[active] ?? 0)}
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <div className="flex rounded-lg bg-[#f3f1ec] p-0.5">
+              {(['count', 'bytes'] as const).map((m) => (
+                <button
+                  key={m}
+                  onClick={() => setMetric(m)}
+                  className={`rounded-md px-2 py-1 text-[10.5px] transition ${
+                    metric === m ? 'bg-white text-ink shadow-sm' : 'text-muted'
+                  }`}
+                >
+                  {m === 'count' ? '张数' : '容量'}
+                </button>
+              ))}
+            </div>
+            <div className="flex rounded-lg bg-[#f3f1ec] p-0.5">
+              {[7, 30, 90].map((d) => (
+                <button
+                  key={d}
+                  onClick={() => onDays(d)}
+                  className={`rounded-md px-2 py-1 text-[10.5px] transition ${
+                    days === d ? 'bg-white text-ink shadow-sm' : 'text-muted'
+                  }`}
+                >
+                  {d}天
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="relative mt-3">
+          <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="h-[168px] w-full">
+            <defs>
+              <linearGradient id="trendFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#5b54ff" stopOpacity="0.18" />
+                <stop offset="100%" stopColor="#5b54ff" stopOpacity="0" />
+              </linearGradient>
+            </defs>
+            {[0.25, 0.5, 0.75].map((r) => (
+              <line
+                key={r}
+                x1={0}
+                x2={W}
+                y1={H * r}
+                y2={H * r}
+                stroke="#eceae4"
+                strokeWidth={1}
+                vectorEffect="non-scaling-stroke"
+              />
+            ))}
+            <polygon points={area} fill="url(#trendFill)" />
+            <polyline
+              points={line}
+              fill="none"
+              stroke="#5b54ff"
+              strokeWidth={2}
+              strokeLinejoin="round"
+              strokeLinecap="round"
+              vectorEffect="non-scaling-stroke"
+            />
+            <line
+              x1={xy(active)[0]}
+              x2={xy(active)[0]}
+              y1={0}
+              y2={H}
+              stroke="#5b54ff"
+              strokeOpacity={0.18}
+              strokeWidth={1}
+              vectorEffect="non-scaling-stroke"
+            />
+            {points.map((_, i) => (
+              <rect
+                key={i}
+                x={xy(i)[0] - step / 2}
+                y={0}
+                width={Math.max(step, 1)}
+                height={H}
+                fill="transparent"
+                onMouseEnter={() => setHover(i)}
+                onMouseLeave={() => setHover(null)}
+              />
+            ))}
+          </svg>
+          <div
+            className="pointer-events-none absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white ring-2 ring-[#5b54ff]"
+            style={{
+              left: `${(xy(active)[0] / W) * 100}%`,
+              top: `${(xy(active)[1] / H) * 100}%`,
+            }}
+          />
+        </div>
+        <div className="mt-1.5 flex justify-between text-[9.5px] tabular-nums text-muted">
+          <span>{points[0]?.day.slice(5)}</span>
+          <span>{points[Math.floor(points.length / 2)]?.day.slice(5)}</span>
+          <span>{points[points.length - 1]?.day.slice(5)}</span>
+        </div>
+      </section>
+
+      <section className="card p-5">
+        <h2 className="text-[13.5px] font-medium">存储分布</h2>
+        <div className="mt-4 flex items-center gap-5">
+          <svg viewBox="0 0 120 120" className="h-[112px] w-[112px] shrink-0 -rotate-90">
+            <circle cx="60" cy="60" r="46" fill="none" stroke="#f1efe9" strokeWidth="14" />
+            {arcs.map((a) => (
+              <circle
+                key={a.id}
+                cx="60"
+                cy="60"
+                r="46"
+                fill="none"
+                stroke={a.color}
+                strokeWidth="14"
+                strokeDasharray={`${a.dash} ${100 - a.dash}`}
+                strokeDashoffset={-a.offset}
+                strokeLinecap="butt"
+                pathLength={100}
+              />
+            ))}
+          </svg>
+          <div className="min-w-0 flex-1 space-y-2">
+            {arcs.length === 0 && <p className="text-[11.5px] text-muted">暂无存储。</p>}
+            {arcs.map((a) => (
+              <div key={a.id} className="flex items-center gap-2 text-[11px]">
+                <span className="h-2 w-2 shrink-0 rounded-sm" style={{ background: a.color }} />
+                <span className="min-w-0 flex-1 truncate">{a.name}</span>
+                <span className="shrink-0 tabular-nums text-muted">{Math.round(a.frac * 100)}%</span>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-2 border-t border-line-soft pt-3 text-[11px]">
+          <div>
+            <div className="text-muted">总访问</div>
+            <div className="mt-0.5 font-medium tabular-nums">{stats.totals.views.toLocaleString()}</div>
+          </div>
+          <div>
+            <div className="text-muted">优化省下</div>
+            <div className="mt-0.5 font-medium tabular-nums">{formatBytes(stats.totals.saved_bytes)}</div>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }
@@ -100,17 +336,18 @@ function StatCard({ label, value, sub }: { label: string; value: string; sub?: s
   );
 }
 
-function Overview() {
+function Overview({ onGoto }: { onGoto: (tab: TabKey) => void }) {
   const [stats, setStats] = useState<Stats | null>(null);
+  const [days, setDays] = useState(30);
 
   useEffect(() => {
     void (async () => {
-      const res = await fetch('/api/v2/admin/stats', { cache: 'no-store' });
+      const res = await fetch(`/api/v2/admin/stats?days=${days}`, { cache: 'no-store' });
       const json = await res.json();
       if (json.status === 'success') setStats(json.data);
       else toast(json.message || '加载统计失败', 'error');
     })();
-  }, []);
+  }, [days]);
 
   if (!stats) {
     return (
@@ -124,9 +361,6 @@ function Overview() {
       </div>
     );
   }
-
-  const maxTrend = Math.max(1, ...stats.trend.map((t) => t.count));
-  const totalStorageBytes = Math.max(1, stats.storages.reduce((sum, s) => sum + s.bytes, 0));
 
   return (
     <div className="space-y-4">
@@ -149,59 +383,88 @@ function Overview() {
         />
       </div>
 
-      <section className="card p-5">
-        <div className="flex items-baseline justify-between">
-          <h2 className="text-[13.5px] font-medium">近 7 天上传</h2>
-          <span className="text-[10.5px] text-muted">按天统计</span>
-        </div>
-        {stats.trend.length === 0 ? (
-          <p className="py-10 text-center text-[12px] text-muted">最近 7 天还没有上传记录。</p>
-        ) : (
-          <div className="mt-5 flex h-[150px] items-end gap-3">
-            {stats.trend.map((t) => (
-              <div key={t.day} className="flex h-full w-12 shrink-0 flex-col items-center justify-end gap-1.5">
-                <span className="text-[10px] tabular-nums text-muted opacity-0 transition group-hover:opacity-100">
-                  {t.count}
-                </span>
-                <div
-                  className="w-full rounded-t-md bg-gradient-to-t from-[#5b54ff] to-[#9b96ff] transition-all hover:brightness-105"
-                  style={{ height: `${Math.max(10, Math.round((t.count / maxTrend) * 110))}px` }}
-                  title={`${t.day}：${t.count} 张 / ${formatBytes(t.bytes)}`}
-                />
-                <span className="text-[9.5px] text-muted">{t.day.slice(5)}</span>
-              </div>
-            ))}
+      {stats.quota_alerts && stats.quota_alerts.length > 0 && (
+        <div className="rounded-xl border border-[#f2ddb0] bg-[#fdf8ee] px-4 py-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[12px] font-medium text-[#9a6b1f]">容量预警</span>
+            <span className="text-[11px] text-[#a98a55]">
+              {stats.quota_alerts.length} 个用户存储用量超过 80%，建议扩容或清理
+            </span>
           </div>
-        )}
-      </section>
-
-      <div className="grid gap-4 lg:grid-cols-2">
-        <section className="card p-5">
-          <h2 className="text-[13.5px] font-medium">存储分布</h2>
-          <div className="mt-4 space-y-3">
-            {stats.storages.map((s) => (
-              <div key={s.id}>
-                <div className="flex items-baseline justify-between text-[11.5px]">
-                  <span className="truncate font-medium">
-                    {s.name}
-                    <span className="ml-1.5 text-[10px] font-normal text-muted">{s.driver}</span>
-                  </span>
-                  <span className="shrink-0 text-muted">
-                    {s.count} 张 · {formatBytes(s.bytes)}
-                  </span>
-                </div>
-                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[#eeece6]">
-                  <div
-                    className="h-full rounded-full bg-accent"
-                    style={{ width: `${Math.max(1, (s.bytes / totalStorageBytes) * 100)}%` }}
+          <div className="mt-2 flex flex-wrap gap-2">
+            {stats.quota_alerts.map((u) => (
+              <span
+                key={u.id}
+                className="inline-flex items-center gap-1.5 rounded-full bg-white/70 px-2.5 py-1 text-[11px] text-ink"
+                title={`${formatBytes(u.used)} / ${formatBytes(u.max)}`}
+              >
+                {u.name}
+                <span className="text-muted">{u.percent}%</span>
+                <span className="h-1.5 w-16 overflow-hidden rounded-full bg-[#eee6d5]">
+                  <span
+                    className="block h-full rounded-full bg-[#d9a23a]"
+                    style={{ width: `${Math.min(100, u.percent)}%` }}
                   />
-                </div>
-              </div>
+                </span>
+              </span>
             ))}
-            {stats.storages.length === 0 && <p className="text-[12px] text-muted">暂无存储。</p>}
           </div>
-        </section>
+        </div>
+      )}
 
+      {stats.health && stats.health.entries.some((e) => !e.ok) && (
+        <div className="rounded-xl border border-[#f0c9c9] bg-[#fdf2f2] px-4 py-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[12px] font-medium text-[#a33]">存储异常</span>
+            <span className="text-[11px] text-[#a86a6a]">
+              {stats.health.entries.filter((e) => !e.ok).length} 个存储连接失败，上传会受影响
+            </span>
+            <button
+              onClick={async () => {
+                const res = await fetch('/api/v2/admin/storages/health', { method: 'POST' });
+                const json = await res.json();
+                if (json.status === 'success') {
+                  toast('巡检完成');
+                  setStats({ ...stats, health: json.data });
+                } else toast(json.message || '巡检失败', 'error');
+              }}
+              className="ml-auto rounded-md border border-[#e3b8b8] px-2.5 py-1 text-[11px] text-[#a33]"
+            >
+              重新巡检
+            </button>
+          </div>
+          <ul className="mt-2 space-y-1">
+            {stats.health.entries
+              .filter((e) => !e.ok)
+              .map((e) => (
+                <li key={e.id} className="text-[11px] text-[#8a5c5c]">
+                  <span className="font-medium">{e.name}</span>（{e.driver}）：{e.message}
+                </li>
+              ))}
+          </ul>
+        </div>
+      )}
+
+      {stats.totals.pending_review > 0 && (
+        <div className="flex items-center gap-3 rounded-xl border border-[#f0dfc0] bg-[#fdf7ec] px-4 py-3">
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#f3e3c4] text-[12px] text-[#96631a]">
+            !
+          </span>
+          <p className="min-w-0 flex-1 text-[12px] text-[#8a6323]">
+            有 <strong className="font-semibold">{stats.totals.pending_review}</strong> 张图片等待审核，审核通过后才会出现在广场与公开页。
+          </p>
+          <button
+            onClick={() => onGoto('images')}
+            className="shrink-0 text-[11.5px] font-medium text-[#8a6323] underline"
+          >
+            去审核
+          </button>
+        </div>
+      )}
+
+      <TrendPanel stats={stats} days={days} onDays={setDays} />
+
+      <div className="grid gap-4">
         <section className="card p-5">
           <h2 className="text-[13.5px] font-medium">用量最高的用户</h2>
           <div className="mt-3 divide-y divide-line-soft">

@@ -6,6 +6,9 @@ import { toast } from '@/lib/toast';
 import { formatBytes, formatDate, cn } from '@/lib/utils';
 import { SharesPanel } from '@/components/SharesPanel';
 import { AlbumsPanel } from '@/components/AlbumsPanel';
+import { TwoFactorPanel } from '@/components/TwoFactorPanel';
+import { SubscriptionPanel } from '@/components/SubscriptionPanel';
+import { ThemeToggle } from '@/components/ThemeToggle';
 
 type Tab = 'account' | 'tokens' | 'albums' | 'shares' | 'storages';
 
@@ -345,6 +348,19 @@ function AccountPanel() {
           更新密码
         </button>
       </section>
+
+      <section className="card p-5">
+        <h2 className="text-[14px] font-medium">外观主题</h2>
+        <p className="mt-1 text-[12px] leading-relaxed text-muted">
+          选择浅色、深色或跟随系统。设置会保存在本机，对所有页面生效。
+        </p>
+        <div className="mt-4">
+          <ThemeToggle />
+        </div>
+      </section>
+
+      <SubscriptionPanel />
+      <TwoFactorPanel />
     </div>
   );
 }

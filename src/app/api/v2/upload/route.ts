@@ -5,9 +5,12 @@ import { albums, auditLogs } from '@/lib/db/schema';
 import { getAuthFromRequest } from '@/lib/auth';
 import { acquireSlot } from '@/lib/limits';
 import { uploadPreflight } from '@/lib/upload-preflight';
-import { apiOk, apiError, requestOrigin } from '@/lib/utils';
+import { apiOk, apiError, requestOrigin, clientIp } from '@/lib/utils';
 import { serializeImage } from '@/lib/serialize';
 import { storeImage } from '@/lib/upload-core';
+import { storagesForRole } from '@/lib/roles';
+import { triggerWebhook } from '@/lib/webhook';
+import { logApiCall } from '@/lib/api-log';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -46,7 +49,14 @@ export async function POST(req: NextRequest) {
     if (!owned) albumId = null;
   }
 
+  // 动态策略上传：允许在用户所属角色组可用的存储间选择，防止越权写到他人存储
   const requestedStorage = Number(form.get('storage_id')) || null;
+  if (requestedStorage) {
+    const allowed = await storagesForRole(user.roleGroupId);
+    if (!allowed.some((s) => s.id === requestedStorage)) {
+      return apiError('所选存储策略不可用', 403);
+    }
+  }
   const publicRaw = form.get('is_public');
   const slot = acquireSlot(`upload:${user.id}`, group?.maxConcurrent ?? 0);
   if (!slot.ok) {
@@ -68,14 +78,24 @@ export async function POST(req: NextRequest) {
     slot.release();
   }
 
-  if (!result.ok) return apiError(result.message);
+  if (!result.ok) {
+    logApiCall({ userId: user.id, tokenId: auth.tokenId, method: 'POST', path: '/api/v2/upload', status: 422, ip: clientIp(req) });
+    return apiError(result.message);
+  }
 
   if (!result.dedupe) {
     db.insert(auditLogs)
       .values({ userId: user.id, action: 'upload', target: `image:${result.image.id}`, createdAt: Date.now() })
       .run();
+    triggerWebhook('image.uploaded', {
+      image_id: result.image.id,
+      filename: result.image.filename,
+      user_id: user.id,
+      url: result.image.pathname,
+    });
   }
 
+  logApiCall({ userId: user.id, tokenId: auth.tokenId, method: 'POST', path: '/api/v2/upload', status: 200, ip: clientIp(req) });
   return apiOk(
     { ...serializeImage(result.image, result.storage, requestOrigin(req)), dedupe: result.dedupe },
     result.dedupe ? '文件已存在，已直接复用' : 'successful',

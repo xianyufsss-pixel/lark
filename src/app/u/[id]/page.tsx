@@ -90,7 +90,7 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
         </section>
       </main>
 
-      <SiteFooter siteName={site.siteName} />
+      <SiteFooter siteName={site.siteName} lang={lang} icp={site.appearance.icp} links={site.appearance.footerLinks} />
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
-import { images, storages, users } from '@/lib/db/schema';
+import { images, storages, users, folders } from '@/lib/db/schema';
 import { getAuthFromRequest } from '@/lib/auth';
 import { releaseFiles } from '@/lib/maintenance';
 import { apiError, apiOk, requestOrigin } from '@/lib/utils';
@@ -31,7 +31,9 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
 
   const body = (await req.json().catch(() => ({}))) as {
     filename?: string;
+    description?: string;
     album_id?: number | null;
+    folder_id?: number | null;
     is_public?: boolean;
     tags?: string | string[];
   };
@@ -40,7 +42,22 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   if (typeof body.filename === 'string' && body.filename.trim()) {
     patch.filename = body.filename.trim().slice(0, 180);
   }
+  if (typeof body.description === 'string') {
+    patch.description = body.description.trim().slice(0, 500);
+  }
   if (body.album_id !== undefined) patch.albumId = body.album_id ? Number(body.album_id) : null;
+  if (body.folder_id !== undefined) {
+    const fid = body.folder_id ? Number(body.folder_id) : null;
+    if (fid) {
+      const [owned] = await db
+        .select({ id: folders.id })
+        .from(folders)
+        .where(and(eq(folders.id, fid), eq(folders.userId, found.auth.user.id)))
+        .limit(1);
+      if (!owned) return apiError('文件夹不存在或无权使用', 403);
+    }
+    patch.folderId = fid;
+  }
   if (body.is_public !== undefined) patch.isPublic = body.is_public ? 1 : 0;
 
   // 标签单独存关联表，不参与上面的 images 更新

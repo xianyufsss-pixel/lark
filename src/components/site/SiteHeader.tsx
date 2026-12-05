@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { Logo } from '@/components/Logo';
 import { NoticeBar, type Notice } from './NoticeBar';
 import { LangSwitch } from './LangSwitch';
+import { ThemeToggle } from '@/components/ThemeToggle';
 import { dictOf, type Lang } from '@/lib/i18n-shared';
 
 type Props = {
@@ -22,6 +23,13 @@ export function SiteHeader({ siteName, signedIn = false, exploreEnabled = true, 
     { href: '/', label: t.nav_home, exact: true },
     { href: '/explore', label: t.nav_explore },
     { href: '/docs', label: t.nav_docs },
+    ...(signedIn
+      ? [
+          { href: '/pricing', label: lang === 'zh' ? '套餐' : 'Plans' },
+          { href: '/map', label: lang === 'zh' ? '地图' : 'Map' },
+          { href: '/support', label: lang === 'zh' ? '支持' : 'Support' },
+        ]
+      : []),
   ].filter((i) => i.href !== '/explore' || exploreEnabled);
 
   return (
@@ -51,6 +59,7 @@ export function SiteHeader({ siteName, signedIn = false, exploreEnabled = true, 
         </nav>
 
         <div className="ml-auto flex shrink-0 items-center gap-1">
+          <ThemeToggle compact />
           <LangSwitch lang={lang} />
           {signedIn ? (
             <Link href="/dashboard" className="btn-primary ml-1 h-8 whitespace-nowrap px-3 text-[11.5px] sm:px-3.5 sm:text-[12px]">
@@ -75,15 +84,42 @@ export function SiteHeader({ siteName, signedIn = false, exploreEnabled = true, 
   );
 }
 
-export function SiteFooter({ siteName, lang = 'zh' }: { siteName: string; lang?: Lang }) {
+export function SiteFooter({
+  siteName,
+  lang = 'zh',
+  icp = '',
+  links = [],
+}: {
+  siteName: string;
+  lang?: Lang;
+  icp?: string;
+  links?: { label: string; url: string }[];
+}) {
   const t = dictOf(lang);
   return (
     <footer className="mt-16 border-t border-line/70 py-8">
       <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-3 px-5 text-[11px] text-muted">
-        <span>
-          © {new Date().getFullYear()} {siteName} · {t.footer_slogan}
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span>
+            © {new Date().getFullYear()} {siteName} · {t.footer_slogan}
+          </span>
+          {icp && (
+            <a
+              href="https://beian.miit.gov.cn/"
+              target="_blank"
+              rel="noreferrer"
+              className="transition hover:text-ink-soft"
+            >
+              {icp}
+            </a>
+          )}
         </span>
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4">
+          {links.map((l) => (
+            <a key={l.url} href={l.url} target="_blank" rel="noreferrer" className="hover:text-ink-soft">
+              {l.label}
+            </a>
+          ))}
           <Link href="/explore" className="hover:text-ink-soft">
             {t.footer_explore}
           </Link>

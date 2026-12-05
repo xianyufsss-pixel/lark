@@ -9,7 +9,13 @@ type WatermarkPosition = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-righ
 type Config = {
   site_name: string;
   site_description: string;
+  cdn_domain: string;
+  theme_pack: string;
+  link_params: string;
   allow_register: boolean;
+  single_user_mode: boolean;
+  invite_enabled: boolean;
+  email_domain_blacklist: string;
   default_role_group: number;
   guest_upload: boolean;
   guest_captcha: boolean;
@@ -26,12 +32,34 @@ type Config = {
   smtp_secure: boolean;
   mail_from: string;
   mail_from_name: string;
+  mail_drivers: string[];
+  mailgun_domain: string;
+  mailgun_from: string;
+  mailgun_key: string;
+  postmark_from: string;
+  postmark_key: string;
+  ses_region: string;
+  ses_from: string;
+  ses_key: string;
+  ses_secret: string;
   site_notice: {
     enabled: boolean;
     text: string;
     level: 'info' | 'warn' | 'success';
     link: string;
     linkText: string;
+  };
+  appearance: {
+    logoUrl: string;
+    faviconUrl: string;
+    accent: string;
+    palette: {
+      canvas: string; surface: string; ink: string; inkSoft: string; muted: string;
+      line: string; accent: string; danger: string; radius: string; font: string;
+    };
+    icp: string;
+    footerLinks: { label: string; url: string }[];
+    customCss: string;
   };
   anti_hotlink: { enabled: boolean; allowEmpty: boolean; domains: string[] };
   watermark: {
@@ -44,6 +72,10 @@ type Config = {
     scale: number;
     margin: number;
     color: string;
+    offsetX: number;
+    offsetY: number;
+    rotate: number;
+    tileGap: number;
   };
 };
 
@@ -76,7 +108,13 @@ function parse(raw: Record<string, string>): Config {
   return {
     site_name: raw.site_name || '云雀 Lark',
     site_description: raw.site_description || '',
+    cdn_domain: raw.cdn_domain || '',
+    theme_pack: raw.theme_pack || 'default',
+    link_params: raw.link_params || '',
     allow_register: raw.allow_register !== '0',
+    single_user_mode: raw.single_user_mode === '1',
+    invite_enabled: raw.invite_enabled === '1',
+    email_domain_blacklist: raw.email_domain_blacklist || '',
     default_role_group: Number(raw.default_role_group) || 1,
     guest_upload: raw.guest_upload === '1',
     guest_captcha: raw.guest_captcha === '1',
@@ -93,12 +131,41 @@ function parse(raw: Record<string, string>): Config {
     smtp_secure: raw.smtp_secure !== '0',
     mail_from: raw.mail_from || '',
     mail_from_name: raw.mail_from_name || '',
+    mail_drivers: (() => {
+      try {
+        const p = JSON.parse(raw.mail_drivers || '["smtp"]');
+        return Array.isArray(p) ? p : ['smtp'];
+      } catch {
+        return ['smtp'];
+      }
+    })(),
+    mailgun_domain: raw.mailgun_domain || '',
+    mailgun_from: raw.mailgun_from || '',
+    mailgun_key: '',
+    postmark_from: raw.postmark_from || '',
+    postmark_key: '',
+    ses_region: raw.ses_region || '',
+    ses_from: raw.ses_from || '',
+    ses_key: '',
+    ses_secret: '',
     site_notice: safe(raw.site_notice, {
       enabled: false,
       text: '',
       level: 'info' as const,
       link: '',
       linkText: '',
+    }),
+    appearance: safe(raw.appearance, {
+      logoUrl: '',
+      faviconUrl: '',
+      accent: '',
+      palette: {
+        canvas: '', surface: '', ink: '', inkSoft: '', muted: '',
+        line: '', accent: '', danger: '', radius: '', font: '',
+      },
+      icp: '',
+      footerLinks: [] as { label: string; url: string }[],
+      customCss: '',
     }),
     anti_hotlink: safe(raw.anti_hotlink, { enabled: false, allowEmpty: true, domains: [] }),
     watermark: safe(raw.watermark, {
@@ -111,11 +178,35 @@ function parse(raw: Record<string, string>): Config {
       scale: 4,
       margin: 24,
       color: '#ffffff',
+      offsetX: 0,
+      offsetY: 0,
+      rotate: 0,
+      tileGap: 1,
     }),
   };
 }
 
 export function SettingsPanel() {
+  const [restoring, setRestoring] = useState(false);
+
+  async function restore(file: File) {
+    if (!window.confirm(`用「${file.name}」覆盖当前全部数据？此操作不可撤销。`)) return;
+    setRestoring(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await fetch('/api/v2/admin/backup', { method: 'POST', body: fd });
+      const json = await res.json();
+      if (json.status !== 'success') throw new Error(json.message || '恢复失败');
+      toast(`已恢复 ${json.data.tables.length} 张表、${json.data.rows} 行数据`);
+      setTimeout(() => window.location.reload(), 1200);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '恢复失败', 'error');
+    } finally {
+      setRestoring(false);
+    }
+  }
+
   const [config, setConfig] = useState<Config | null>(null);
   const [groups, setGroups] = useState<GroupBrief[]>([]);
   const [domainText, setDomainText] = useState('');
@@ -218,6 +309,13 @@ export function SettingsPanel() {
     setConfig({ ...config, watermark: { ...config.watermark, ...patch } });
   const setHot = (patch: Partial<Config['anti_hotlink']>) =>
     setConfig({ ...config, anti_hotlink: { ...config.anti_hotlink, ...patch } });
+  const setLook = (patch: Partial<Config['appearance']>) =>
+    setConfig({ ...config, appearance: { ...config.appearance, ...patch } });
+  const setPalette = (patch: Partial<Config['appearance']['palette']>) =>
+    setConfig({
+      ...config,
+      appearance: { ...config.appearance, palette: { ...config.appearance.palette, ...patch } },
+    });
   const setNotice = (patch: Partial<Config['site_notice']>) =>
     setConfig({ ...config, site_notice: { ...config.site_notice, ...patch } });
 
@@ -240,7 +338,26 @@ export function SettingsPanel() {
               placeholder="一句话介绍"
             />
           </Field>
+          <Field label="CDN 加速域名">
+            <input
+              value={config.cdn_domain}
+              onChange={(e) => setConfig({ ...config, cdn_domain: e.target.value })}
+              className="input"
+              placeholder="https://cdn.example.com（留空用本站）"
+            />
+          </Field>
+          <Field label="自定义链接参数">
+            <input
+              value={config.link_params}
+              onChange={(e) => setConfig({ ...config, link_params: e.target.value })}
+              className="input"
+              placeholder="例如 ?x-oss-process=image/quality,q_80"
+            />
+          </Field>
         </div>
+        <p className="mt-2 text-[11px] leading-relaxed text-muted">
+          CDN 域名会把本地图片的直链替换为加速域名；自定义参数会追加到所有复制的外链后面，适合接入云处理或防盗链参数。
+        </p>
         <div className="mt-3 space-y-1">
           <Toggle
             checked={config.allow_register}
@@ -248,6 +365,30 @@ export function SettingsPanel() {
             label="开放注册"
             description="关闭后 /register 与注册接口都会拒绝新用户"
           />
+          <Toggle
+            checked={config.single_user_mode}
+            onChange={(v) => setConfig({ ...config, single_user_mode: v })}
+            label="单用户模式"
+            description="站点仅供一人使用：隐藏注册入口并拒绝一切注册（优先于「开放注册」）"
+          />
+          <Toggle
+            checked={config.invite_enabled}
+            onChange={(v) => setConfig({ ...config, invite_enabled: v })}
+            label="邀请码注册"
+            description="开启后注册必须填写有效邀请码（一码一用）；在「安全」页生成邀请码"
+          />
+          <div className="flex items-center justify-between gap-4 py-2">
+            <div>
+              <div className="text-[12.5px] font-medium">邮箱域名黑名单</div>
+              <div className="mt-0.5 text-[11px] text-muted">逗号分隔，禁止临时邮箱等批量注册</div>
+            </div>
+            <input
+              value={config.email_domain_blacklist}
+              onChange={(e) => setConfig({ ...config, email_domain_blacklist: e.target.value })}
+              className="input h-9 w-64 font-mono text-[12px]"
+              placeholder="mailinator.com, temp-mail.org"
+            />
+          </div>
           <Toggle
             checked={config.explore_enabled}
             onChange={(v) =>
@@ -281,6 +422,186 @@ export function SettingsPanel() {
               ))}
             </select>
           </div>
+        </div>
+      </Section>
+
+      <Section
+        title="外观"
+        description="品牌元素会应用到首页、广场、分享页与登录页。所有改动保存后立即生效，无需重启。"
+      >
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Logo 地址" hint="建议 1:1 方形 PNG/SVG；留空使用内置图标">
+            <input
+              value={config.appearance.logoUrl}
+              onChange={(e) => setLook({ logoUrl: e.target.value })}
+              className="input font-mono text-[12px]"
+              placeholder="https://example.com/logo.png"
+            />
+          </Field>
+          <Field label="Favicon 地址" hint="浏览器标签页图标，建议 32×32 或 180×180">
+            <input
+              value={config.appearance.faviconUrl}
+              onChange={(e) => setLook({ faviconUrl: e.target.value })}
+              className="input font-mono text-[12px]"
+              placeholder="/favicon.ico"
+            />
+          </Field>
+          <Field label="主题色" hint="影响按钮、链接与选中态；留空使用默认靛蓝">
+            <div className="flex items-center gap-2">
+              <input
+                type="color"
+                value={config.appearance.accent || '#4b46e0'}
+                onChange={(e) => setLook({ accent: e.target.value })}
+                className="h-9 w-12 cursor-pointer rounded-md border border-line bg-surface p-0.5"
+              />
+              <input
+                value={config.appearance.accent}
+                onChange={(e) => setLook({ accent: e.target.value })}
+                className="input font-mono text-[12px]"
+                placeholder="#4b46e0（留空用默认）"
+              />
+              {config.appearance.accent && (
+                <button
+                  onClick={() => setLook({ accent: '' })}
+                  className="shrink-0 text-[11px] text-muted underline"
+                >
+                  重置
+                </button>
+              )}
+            </div>
+          </Field>
+          <Field label="前台主题包" hint="整套前台视觉风格，保存后立即生效">
+            <select
+              value={config.theme_pack}
+              onChange={(e) => setConfig({ ...config, theme_pack: e.target.value })}
+              className="input h-9"
+            >
+              <option value="default">云雀 default（暖沙色）</option>
+              <option value="classic">经典 classic（深海蓝 · 兰空风）</option>
+              <option value="midnight">暗夜 midnight（常驻深色）</option>
+              <option value="sakura">樱花 sakura（粉白 · 玫瑰红）</option>
+              <option value="forest">森林 forest（苔绿 · 松绿）</option>
+              <option value="ocean">海洋 ocean（冷蓝 · 海蓝）</option>
+              <option value="mono">极简 mono（黑白灰）</option>
+              <option value="sunset">暖阳 sunset（奶油黄 · 橙红）</option>
+            </select>
+          </Field>
+          <Field label="完整配色方案（自定义主题）" hint="逐项覆盖主题包配色，留空的项自动沿用上方所选主题包；保存后立即生效">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {([
+                ['canvas', '页面底色'], ['surface', '卡片底色'], ['ink', '正文颜色'],
+                ['inkSoft', '次要文字'], ['muted', '弱化文字'], ['line', '描边色'],
+                ['accent', '强调色'], ['danger', '危险色'],
+              ] as const).map(([key, label]) => (
+                <label key={key} className="flex items-center gap-2 rounded-lg border border-line bg-[#fbfaf7] px-2 py-1.5 text-[11.5px]">
+                  <input
+                    type="color"
+                    value={config.appearance.palette[key] || '#888888'}
+                    onChange={(e) => setPalette({ [key]: e.target.value })}
+                    className="h-6 w-8 cursor-pointer rounded border border-line bg-surface p-0"
+                  />
+                  <span className="shrink-0">{label}</span>
+                  {config.appearance.palette[key] && (
+                    <button onClick={() => setPalette({ [key]: '' })} className="ml-auto text-[10px] text-muted underline">清</button>
+                  )}
+                </label>
+              ))}
+            </div>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              <label className="flex items-center gap-2 text-[12px]">
+                全局圆角
+                <input
+                  value={config.appearance.palette.radius}
+                  onChange={(e) => setPalette({ radius: e.target.value })}
+                  className="input h-9"
+                  placeholder="如 12px（留空沿用主题包）"
+                />
+              </label>
+              <label className="flex items-center gap-2 text-[12px]">
+                正文字体
+                <input
+                  value={config.appearance.palette.font}
+                  onChange={(e) => setPalette({ font: e.target.value })}
+                  className="input h-9"
+                  placeholder="如 'Noto Sans SC', sans-serif"
+                />
+              </label>
+            </div>
+          </Field>
+          <Field label="备案号" hint="显示在页脚，例如 京ICP备00000000号">
+            <input
+              value={config.appearance.icp}
+              onChange={(e) => setLook({ icp: e.target.value })}
+              className="input"
+              maxLength={80}
+            />
+          </Field>
+        </div>
+
+        <div className="mt-4">
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="text-[11.5px] font-medium text-ink-soft">页脚链接</span>
+            {config.appearance.footerLinks.length < 6 && (
+              <button
+                onClick={() =>
+                  setLook({ footerLinks: [...config.appearance.footerLinks, { label: '', url: '' }] })
+                }
+                className="text-[11px] text-accent hover:underline"
+              >
+                + 添加
+              </button>
+            )}
+          </div>
+          <div className="space-y-2">
+            {config.appearance.footerLinks.map((link, i) => (
+              <div key={i} className="flex items-center gap-2">
+                <input
+                  value={link.label}
+                  onChange={(e) => {
+                    const next = [...config.appearance.footerLinks];
+                    next[i] = { ...next[i], label: e.target.value };
+                    setLook({ footerLinks: next });
+                  }}
+                  className="input w-[130px] shrink-0"
+                  placeholder="名称"
+                  maxLength={20}
+                />
+                <input
+                  value={link.url}
+                  onChange={(e) => {
+                    const next = [...config.appearance.footerLinks];
+                    next[i] = { ...next[i], url: e.target.value };
+                    setLook({ footerLinks: next });
+                  }}
+                  className="input font-mono text-[12px]"
+                  placeholder="https://"
+                />
+                <button
+                  onClick={() =>
+                    setLook({ footerLinks: config.appearance.footerLinks.filter((_, j) => j !== i) })
+                  }
+                  className="shrink-0 rounded-md px-2 py-1 text-[11px] text-danger hover:bg-danger/5"
+                >
+                  删除
+                </button>
+              </div>
+            ))}
+            {config.appearance.footerLinks.length === 0 && (
+              <p className="text-[11px] text-muted">没有链接。可以放备案、文档、GitHub 等。</p>
+            )}
+          </div>
+        </div>
+
+        <div className="mt-4">
+          <Field label="自定义 CSS" hint="会注入到全站 head，慎用；写错了可能影响页面显示">
+            <textarea
+              value={config.appearance.customCss}
+              onChange={(e) => setLook({ customCss: e.target.value })}
+              rows={4}
+              className="input resize-y font-mono text-[11.5px]"
+              placeholder=".site-hero h1 { letter-spacing: -0.02em; }"
+            />
+          </Field>
         </div>
       </Section>
 
@@ -551,6 +872,57 @@ export function SettingsPanel() {
           </Field>
         </div>
 
+        <div className="mt-5 rounded-xl border border-line bg-[#fbfaf7] p-4">
+          <h3 className="text-[13px] font-medium">多驱动与失败切换</h3>
+          <p className="mt-1 text-[11.5px] leading-relaxed text-muted">
+            按顺序尝试，前一个发送失败自动切换下一个。全部失败才会报错。
+          </p>
+          <div className="mt-3 flex flex-wrap gap-3">
+            {(['smtp', 'mailgun', 'postmark', 'ses'] as const).map((d) => {
+              const checked = config.mail_drivers.includes(d);
+              return (
+                <label key={d} className="flex items-center gap-1.5 text-[12px] text-ink-soft">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={(e) =>
+                      setConfig({
+                        ...config,
+                        mail_drivers: e.target.checked
+                          ? [...config.mail_drivers, d]
+                          : config.mail_drivers.filter((x) => x !== d),
+                      })
+                    }
+                    className="accent-[#5b54ff]"
+                  />
+                  {d.toUpperCase()}
+                </label>
+              );
+            })}
+          </div>
+          {config.mail_drivers.includes('mailgun') && (
+            <div className="mt-3 grid gap-2 sm:grid-cols-3">
+              <input className="input h-9" value={config.mailgun_domain} onChange={(e) => setConfig({ ...config, mailgun_domain: e.target.value })} placeholder="Mailgun 域名" />
+              <input className="input h-9" value={config.mailgun_from} onChange={(e) => setConfig({ ...config, mailgun_from: e.target.value })} placeholder="发件地址" />
+              <input type="password" className="input h-9" value={config.mailgun_key} onChange={(e) => setConfig({ ...config, mailgun_key: e.target.value })} placeholder="API Key（留空不改）" />
+            </div>
+          )}
+          {config.mail_drivers.includes('postmark') && (
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              <input className="input h-9" value={config.postmark_from} onChange={(e) => setConfig({ ...config, postmark_from: e.target.value })} placeholder="发件地址" />
+              <input type="password" className="input h-9" value={config.postmark_key} onChange={(e) => setConfig({ ...config, postmark_key: e.target.value })} placeholder="Server Token（留空不改）" />
+            </div>
+          )}
+          {config.mail_drivers.includes('ses') && (
+            <div className="mt-3 grid gap-2 sm:grid-cols-4">
+              <input className="input h-9" value={config.ses_region} onChange={(e) => setConfig({ ...config, ses_region: e.target.value })} placeholder="区域，如 ap-northeast-1" />
+              <input className="input h-9" value={config.ses_from} onChange={(e) => setConfig({ ...config, ses_from: e.target.value })} placeholder="发件地址" />
+              <input type="password" className="input h-9" value={config.ses_key} onChange={(e) => setConfig({ ...config, ses_key: e.target.value })} placeholder="Access Key" />
+              <input type="password" className="input h-9" value={config.ses_secret} onChange={(e) => setConfig({ ...config, ses_secret: e.target.value })} placeholder="Secret（留空不改）" />
+            </div>
+          )}
+        </div>
+
         <div className="mt-3">
           <Toggle
             checked={config.smtp_secure}
@@ -726,9 +1098,83 @@ export function SettingsPanel() {
                   className="input"
                 />
               </Field>
+              <Field label="X 轴偏移（像素，可为负）">
+                <input
+                  type="number"
+                  min={-500}
+                  max={500}
+                  value={config.watermark.offsetX}
+                  onChange={(e) => setWm({ offsetX: Number(e.target.value) || 0 })}
+                  className="input"
+                />
+              </Field>
+              <Field label="Y 轴偏移（像素，可为负）">
+                <input
+                  type="number"
+                  min={-500}
+                  max={500}
+                  value={config.watermark.offsetY}
+                  onChange={(e) => setWm({ offsetY: Number(e.target.value) || 0 })}
+                  className="input"
+                />
+              </Field>
+              <Field label={`旋转角度（${config.watermark.rotate}°）`}>
+                <input
+                  type="range"
+                  min={-180}
+                  max={180}
+                  value={config.watermark.rotate}
+                  onChange={(e) => setWm({ rotate: Number(e.target.value) || 0 })}
+                  className="w-full accent-[#5b54ff]"
+                />
+              </Field>
+              {config.watermark.position === 'tile' && (
+                <Field label={`平铺间距倍率（${config.watermark.tileGap}×）`}>
+                  <input
+                    type="range"
+                    min={1}
+                    max={3}
+                    step={0.1}
+                    value={config.watermark.tileGap}
+                    onChange={(e) => setWm({ tileGap: Number(e.target.value) || 1 })}
+                    className="w-full accent-[#5b54ff]"
+                  />
+                </Field>
+              )}
             </div>
           </div>
         )}
+      </Section>
+
+      <Section
+        title="备份与恢复"
+        description="导出包含用户、图片记录、相册、角色组、存储配置与站点设置的 zip。换服务器时导入即可，图片文件请自行同步 storage 目录或由对象存储做版本备份。"
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <a href="/api/v2/admin/backup" download className="btn-outline h-9 px-3.5 text-[12.5px]">
+            导出数据
+          </a>
+          <a href="/api/v2/admin/backup?files=1" download className="btn-outline h-9 px-3.5 text-[12.5px]">
+            导出数据 + 本地文件
+          </a>
+          <label className="btn-ghost h-9 cursor-pointer px-3.5 text-[12.5px]">
+            导入备份
+            <input
+              type="file"
+              accept=".zip,application/zip"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (f) void restore(f);
+              }}
+            />
+          </label>
+          {restoring && <span className="text-[12px] text-muted">正在恢复…</span>}
+        </div>
+        <p className="mt-2 text-[11px] leading-relaxed text-muted">
+          导入会<strong className="font-medium text-[#a33]">覆盖现有全部数据</strong>，建议先导出一份对比。恢复后当前登录状态可能失效，需要重新登录。
+        </p>
       </Section>
 
       <div className="sticky bottom-4 flex justify-end">

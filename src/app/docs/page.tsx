@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { getSiteConfig } from '@/lib/settings';
 import { Logo } from '@/components/Logo';
+import { ApiTester } from '@/components/ApiTester';
 
 export const dynamic = 'force-dynamic';
 
@@ -74,6 +75,8 @@ export default async function DocsPage() {
           所有接口返回 JSON，业务失败时返回 HTTP 200 且 <code className="font-mono text-[12px]">status: error</code>，
           仅鉴权失败返回 401。
         </p>
+
+        <ApiTester />
 
         <section className="card mt-8 p-6">
           <h2 className="text-[15px] font-semibold">认证</h2>

@@ -9,6 +9,8 @@ type Row = {
   name: string;
   is_public: boolean;
   has_password: boolean;
+  cover_image_id: number | null;
+  cover_path: string | null;
   image_count: number;
 };
 
@@ -90,6 +92,18 @@ export function AlbumsPanel() {
         <div className="divide-y divide-line-soft">
           {rows.map((row) => (
             <div key={row.id} className="flex flex-wrap items-center gap-3 py-3">
+              {row.cover_path ? (
+                <img
+                  src={`/i/${row.cover_path}?p=thumb`}
+                  alt={row.name}
+                  className="h-12 w-12 shrink-0 rounded-lg border border-line object-cover"
+                  loading="lazy"
+                />
+              ) : (
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-dashed border-line text-[10px] text-muted">
+                  无图
+                </div>
+              )}
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <span className="truncate text-[13px] font-medium">{row.name}</span>

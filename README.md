@@ -114,6 +114,9 @@ pnpm dev
 | `LARK_X_ACCEL` | 设为 `1` 时本地存储改用 Nginx `X-Accel-Redirect` 直发文件 |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | 首次启动创建的管理员账号 |
 | `DATABASE_PATH` | 兼容旧配置，一般不用改 |
+| `DATABASE_URL` / `LARK_DB_ENGINE` | 目标数据库引擎（sqlite/postgres/mysql），用于配置识别与迁移导出；运行时默认仍是嵌入式 SQLite，详见下方「多数据库引擎」 |
+| `LARK_WORKER_POLL_MS` | Worker 轮询间隔，默认 1500ms |
+| `LARK_KEEP_BACKUPS` | 调度器保留的每日备份份数，默认 7 |
 
 ### Docker
 
@@ -121,7 +124,38 @@ pnpm dev
 docker compose up -d --build
 ```
 
-`data/` 与 `storage/` 通过 volume 持久化，升级只需重建镜像。
+Compose 启动三个服务：`lark`（Web）、`worker`（队列消费）、`scheduler`（计划任务）。`data/` 通过 volume 持久化，升级只需重建镜像。Worker 可水平扩容：`docker compose up -d --scale worker=3`。
+
+### 队列与计划任务
+
+Web 进程只负责收流与写元数据，重活交给独立进程（基于 SQLite 的轻量队列，零 Redis 依赖）：
+
+```bash
+pnpm worker            # 常驻消费 jobs 表：变体预热 / 异步审核 / AI 标签 / Webhook 投递
+pnpm worker:once       # 跑一轮即退出（可由系统 cron 每分钟触发）
+pnpm scheduler         # 常驻调度：清理(30min) / 存储巡检(10min) / 队列回收(1h) / 每日备份
+pnpm scheduler:once    # 立即执行一轮全部计划任务
+```
+
+管理员可在后台「队列」面板查看待处理/运行中/失败任务，手动入队或回收超时任务。
+
+### 多数据库引擎
+
+运行时主引擎为嵌入式 SQLite（零配置、同步 API、单机自托管）。需要迁移到 PostgreSQL / MySQL 时：
+
+```bash
+pnpm db:migrate-engine postgres   # 生成 data/migrate-postgres-*.sql
+pnpm db:migrate-engine mysql      # 生成 data/migrate-mysql-*.sql
+```
+
+脚本以运行时 DDL 为唯一事实来源，转译出目标方言建表语句（自增主键、类型、索引、增量列全部适配），并导出全部数据为 INSERT。生成后用目标库客户端执行即可：
+
+```bash
+psql "$DATABASE_URL" -f data/migrate-postgres-*.sql
+mysql -u <user> -p <db> < data/migrate-mysql-*.sql
+```
+
+> 架构取舍：应用层查询层保持 SQLite 同步 API（112 个模块依赖），因此 PostgreSQL/MySQL 作为「完整数据迁移目标」支持，而非运行时热切换。需要运行时切换的项目可基于生成的方言 DDL + drizzle 异步驱动做二次适配。
 
 ## 生产部署要点
 
@@ -237,12 +271,12 @@ src/
 
 待补（自用 / 团队场景优先）：
 
-- [ ] WebDAV / SFTP / FTP 驱动（NAS、家庭服务器场景）
-- [ ] 七牛 / 又拍云 / 多吉云驱动（非 S3 协议，需单独实现）
-- [ ] 异步处理队列（大批量上传、水印、变体预生成）
-- [ ] 已有图片批量重新处理
-- [ ] 邮箱验证与找回密码
-- [ ] 每小时 / 每周 / 每月上传限额、并发上传数
+- [x] WebDAV / SFTP / FTP 驱动（NAS、家庭服务器场景）
+- [x] 七牛 / 又拍云驱动（非 S3 协议）
+- [x] 异步处理队列（pnpm worker，变体预热 / 异步审核 / AI 标签 / Webhook）
+- [x] 已有图片批量重新处理（含云处理参数）
+- [x] 邮箱验证与找回密码
+- [x] 每小时 / 每周 / 每月上传限额、并发上传数
 
 待补（对外运营才需要）：
 

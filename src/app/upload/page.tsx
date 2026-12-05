@@ -21,6 +21,8 @@ function Shell({
   exploreEnabled,
   notice,
   lang,
+  icp,
+  links,
   children,
 }: {
   siteName: string;
@@ -28,13 +30,15 @@ function Shell({
   exploreEnabled: boolean;
   notice?: Notice | null;
   lang?: Lang;
+  icp?: string;
+  links?: { label: string; url: string }[];
   children: React.ReactNode;
 }) {
   return (
     <div className="min-h-dvh bg-canvas">
       <SiteHeader siteName={siteName} signedIn={signedIn} exploreEnabled={exploreEnabled} notice={notice} lang={lang} />
       <main className="mx-auto max-w-[1080px] px-5 py-9">{children}</main>
-      <SiteFooter siteName={siteName} lang={lang} />
+      <SiteFooter siteName={siteName} lang={lang} icp={icp} links={links} />
     </div>
   );
 }
@@ -47,7 +51,15 @@ export default async function GuestUploadPage() {
 
   if (!config.enabled) {
     return (
-      <Shell siteName={site.siteName} signedIn={!!viewer} exploreEnabled={site.exploreEnabled} notice={site.notice} lang={lang}>
+      <Shell
+        siteName={site.siteName}
+        signedIn={!!viewer}
+        exploreEnabled={site.exploreEnabled}
+        notice={site.notice}
+        lang={lang}
+        icp={site.appearance.icp}
+        links={site.appearance.footerLinks}
+      >
         <div className="mx-auto mt-20 max-w-[420px] text-center">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#f2f0ea] text-muted">
             <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -90,7 +102,15 @@ export default async function GuestUploadPage() {
   }
 
   return (
-    <Shell siteName={site.siteName} signedIn={!!viewer} exploreEnabled={site.exploreEnabled} notice={site.notice} lang={lang}>
+    <Shell
+        siteName={site.siteName}
+        signedIn={!!viewer}
+        exploreEnabled={site.exploreEnabled}
+        notice={site.notice}
+        lang={lang}
+        icp={site.appearance.icp}
+        links={site.appearance.footerLinks}
+      >
       <GuestUploader
         captcha={config.captcha}
         dailyLimit={dailyLimit}

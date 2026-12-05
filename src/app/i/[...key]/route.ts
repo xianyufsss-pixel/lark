@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { images, storages } from '@/lib/db/schema';
 import { getAuthFromRequest } from '@/lib/auth';
@@ -68,6 +68,14 @@ async function handle(req: NextRequest, ctx: Ctx, headOnly: boolean) {
 
   if (!spec && req.headers.get('if-none-match') === etag) {
     return new Response(null, { status: 304, headers });
+  }
+
+  // 直链访问计数：只算原图 GET，变体与 304/HEAD 不重复计
+  if (!spec && !headOnly) {
+    db.update(images)
+      .set({ views: sql`${images.views} + 1` })
+      .where(eq(images.id, image.id))
+      .run();
   }
 
   const [storage] = await db.select().from(storages).where(eq(storages.id, image.storageId)).limit(1);

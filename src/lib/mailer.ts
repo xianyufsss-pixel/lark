@@ -35,8 +35,27 @@ export async function getMailConfig(): Promise<MailConfig> {
 }
 
 export async function isMailReady() {
-  const c = await getMailConfig();
-  return Boolean(c.host && c.from);
+  const map = await getAllSettings();
+  let drivers: string[] = ['smtp'];
+  try {
+    const parsed = JSON.parse(map.mail_drivers || '["smtp"]');
+    if (Array.isArray(parsed) && parsed.length) drivers = parsed;
+  } catch {
+    /* 用默认 */
+  }
+  for (const d of drivers) {
+    if (d === 'smtp') {
+      const c = await getMailConfig();
+      if (c.host && c.from) return true;
+    } else if (d === 'mailgun') {
+      if (map.mailgun_domain && map.mailgun_key && map.mailgun_from) return true;
+    } else if (d === 'postmark') {
+      if (map.postmark_key && map.postmark_from) return true;
+    } else if (d === 'ses') {
+      if (map.ses_region && map.ses_key && map.ses_secret && map.ses_from) return true;
+    }
+  }
+  return false;
 }
 
 let cached: { key: string; transporter: Transporter } | null = null;
@@ -57,16 +76,86 @@ function transporterFor(c: MailConfig): Transporter {
   return transporter;
 }
 
+type MailDriver = 'smtp' | 'mailgun' | 'postmark' | 'ses';
+
+function secretOf(raw: string): string {
+  if (!raw) return '';
+  try {
+    return decryptJSON<{ secret?: string }>(raw).secret ?? '';
+  } catch {
+    return '';
+  }
+}
+
+/** 各驱动依次尝试，前一个失败自动切下一个；全部失败才抛错 */
 export async function sendMail(to: string, subject: string, html: string) {
-  const c = await getMailConfig();
-  if (!c.host || !c.from) throw new Error('未配置 SMTP，请到「系统设置 → 邮件」填写发信服务器');
-  const t = transporterFor(c);
-  return t.sendMail({
-    from: c.fromName ? `"${c.fromName}" <${c.from}>` : c.from,
-    to,
-    subject,
-    html,
-  });
+  const map = await getAllSettings();
+  let drivers: MailDriver[] = ['smtp'];
+  try {
+    const parsed = JSON.parse(map.mail_drivers || '["smtp"]');
+    if (Array.isArray(parsed) && parsed.length) drivers = parsed.filter((d) =>
+      ['smtp', 'mailgun', 'postmark', 'ses'].includes(d),
+    );
+  } catch {
+    /* 用默认 */
+  }
+
+  let lastErr: unknown = null;
+  for (const driver of drivers) {
+    try {
+      if (driver === 'smtp') {
+        const c = await getMailConfig();
+        if (!c.host || !c.from) throw new Error('SMTP 未配置');
+        const t = transporterFor(c);
+        return await t.sendMail({
+          from: c.fromName ? `"${c.fromName}" <${c.from}>` : c.from,
+          to,
+          subject,
+          html,
+        });
+      }
+      if (driver === 'mailgun') {
+        const domain = (map.mailgun_domain || '').trim();
+        const key = secretOf(map.mailgun_key);
+        const from = (map.mailgun_from || '').trim();
+        if (!domain || !key || !from) throw new Error('Mailgun 未配置');
+        const body = new URLSearchParams({ from, to, subject, html });
+        const res = await fetch(`https://api.mailgun.net/v3/${domain}/messages`, {
+          method: 'POST',
+          headers: { Authorization: `Basic ${Buffer.from(`api:${key}`).toString('base64')}` },
+          body,
+        });
+        if (!res.ok) throw new Error(`Mailgun ${res.status}: ${await res.text()}`);
+        return await res.json();
+      }
+      if (driver === 'postmark') {
+        const key = secretOf(map.postmark_key);
+        const from = (map.postmark_from || '').trim();
+        if (!key || !from) throw new Error('Postmark 未配置');
+        const res = await fetch('https://api.postmarkapp.com/email', {
+          method: 'POST',
+          headers: { 'X-Postmark-Server-Token': key, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ From: from, To: to, Subject: subject, HtmlBody: html }),
+        });
+        if (!res.ok) throw new Error(`Postmark ${res.status}: ${await res.text()}`);
+        return await res.json();
+      }
+      if (driver === 'ses') {
+        const region = (map.ses_region || '').trim();
+        const key = secretOf(map.ses_key);
+        const secret = secretOf(map.ses_secret);
+        const from = (map.ses_from || '').trim();
+        if (!region || !key || !secret || !from) throw new Error('SES 未配置');
+        // 用 AWS SigV4 签名调用 SES SendEmail
+        const { sesSendEmail } = await import('./ses');
+        return await sesSendEmail({ region, key, secret, from, to, subject, html });
+      }
+    } catch (err) {
+      lastErr = err;
+      console.warn(`[mail] 驱动 ${driver} 发送失败，尝试下一个:`, err);
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('所有邮件驱动均发送失败');
 }
 
 const SHELL = (title: string, body: string, siteName: string) => `

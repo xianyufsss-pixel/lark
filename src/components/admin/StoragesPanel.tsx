@@ -7,7 +7,7 @@ import { Field, Modal, Section, Toggle, EmptyHint } from './ui';
 type StorageRow = {
   id: number;
   name: string;
-  driver: 'local' | 's3' | 'ftp' | 'sftp' | 'webdav';
+  driver: 'local' | 's3' | 'ftp' | 'sftp' | 'webdav' | 'qiniu' | 'upyun';
   public_url: string;
   path_template: string;
   is_default: boolean;
@@ -22,7 +22,7 @@ type GroupBrief = { id: number; name: string };
 type Form = {
   id: number;
   name: string;
-  driver: 'local' | 's3' | 'ftp' | 'sftp' | 'webdav';
+  driver: 'local' | 's3' | 'ftp' | 'sftp' | 'webdav' | 'qiniu' | 'upyun';
   host: string;
   port: string;
   username: string;
@@ -75,6 +75,7 @@ const PRESETS: { label: string; endpoint: string; region: string }[] = [
   { label: '阿里云 OSS', endpoint: 'https://oss-cn-hangzhou.aliyuncs.com', region: 'oss-cn-hangzhou' },
   { label: '腾讯云 COS', endpoint: 'https://cos.ap-guangzhou.myqcloud.com', region: 'ap-guangzhou' },
   { label: '七牛 Kodo', endpoint: 'https://s3-cn-east-1.qiniucs.com', region: 'cn-east-1' },
+  { label: '多吉云', endpoint: 'https://s3.cn-north-1.dogecdn.com', region: 'cn-north-1' },
   { label: 'Cloudflare R2', endpoint: 'https://<account>.r2.cloudflarestorage.com', region: 'auto' },
   { label: 'MinIO', endpoint: 'http://127.0.0.1:9000', region: 'us-east-1' },
 ];
@@ -172,7 +173,22 @@ export function StoragesPanel() {
                     password: form.password,
                     basePath: form.basePath,
                   }
-                : {},
+                : form.driver === 'qiniu'
+                  ? {
+                      bucket: form.bucket,
+                      zone: form.region || 'z0',
+                      access_key_id: form.access_key_id,
+                      secret_access_key: form.secret_access_key,
+                      basePath: form.basePath,
+                    }
+                  : form.driver === 'upyun'
+                    ? {
+                        bucket: form.bucket,
+                        username: form.username,
+                        password: form.password,
+                        basePath: form.basePath,
+                      }
+                    : {},
       public_url: form.public_url,
       path_template: form.path_template,
       enabled: form.enabled,
@@ -188,7 +204,10 @@ export function StoragesPanel() {
     if (form.driver === 's3' && (!form.endpoint || !form.bucket)) return toast('请填写 Endpoint 与 Bucket', 'error');
     if ((form.driver === 'ftp' || form.driver === 'sftp') && !form.host) return toast('请填写主机地址', 'error');
     if (form.driver === 'webdav' && !form.davUrl) return toast('请填写 WebDAV 地址', 'error');
-    if ((form.driver === 'ftp' || form.driver === 'sftp' || form.driver === 'webdav') && !form.public_url) {
+    if ((form.driver === 'qiniu' || form.driver === 'upyun') && !form.bucket) return toast('请填写 Bucket', 'error');
+    if (form.driver === 'qiniu' && (!form.access_key_id || !form.secret_access_key)) return toast('请填写七牛 AccessKey / SecretKey', 'error');
+    if (form.driver === 'upyun' && (!form.username || !form.password)) return toast('请填写又拍云操作员账号与密码', 'error');
+    if ((form.driver === 'ftp' || form.driver === 'sftp' || form.driver === 'webdav' || form.driver === 'qiniu' || form.driver === 'upyun') && !form.public_url) {
       return toast('这类存储没有默认公网地址，请填写「公开访问域名」', 'error');
     }
 
@@ -267,7 +286,11 @@ export function StoragesPanel() {
                       <span className="chip">
                         {row.driver === 's3'
                           ? 'S3 兼容'
-                          : row.driver === 'ftp'
+                          : row.driver === 'qiniu'
+                            ? '七牛云'
+                            : row.driver === 'upyun'
+                              ? '又拍云'
+                              : row.driver === 'ftp'
                             ? 'FTP'
                             : row.driver === 'sftp'
                               ? 'SFTP'
@@ -347,6 +370,8 @@ export function StoragesPanel() {
                 >
                   <option value="local">本地磁盘</option>
                   <option value="s3">S3 兼容（OSS / COS / R2 / MinIO / B2）</option>
+                  <option value="qiniu">七牛云（原生）</option>
+                  <option value="upyun">又拍云（原生）</option>
                   <option value="ftp">FTP</option>
                   <option value="sftp">SFTP</option>
                   <option value="webdav">WebDAV</option>
@@ -532,6 +557,90 @@ export function StoragesPanel() {
                   description="MinIO、部分自建网关需要开启；云厂商一般保持开启即可"
                 />
               </>
+            )}
+
+            {form.driver === 'qiniu' && (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Bucket">
+                  <input
+                    value={form.bucket}
+                    onChange={(e) => set({ bucket: e.target.value })}
+                    className="input font-mono text-[12px]"
+                  />
+                </Field>
+                <Field label="存储区域" hint="华东 z0 / 华北 z1 / 华南 z2 / 北美 na0 / 东南亚 as0">
+                  <select value={form.region || 'z0'} onChange={(e) => set({ region: e.target.value })} className="input">
+                    <option value="z0">华东（z0）</option>
+                    <option value="z1">华北（z1）</option>
+                    <option value="z2">华南（z2）</option>
+                    <option value="cn-east-2">华东 2（cn-east-2）</option>
+                    <option value="na0">北美（na0）</option>
+                    <option value="as0">东南亚（as0）</option>
+                  </select>
+                </Field>
+                <Field label="AccessKey">
+                  <input
+                    value={form.access_key_id}
+                    onChange={(e) => set({ access_key_id: e.target.value })}
+                    className="input font-mono text-[12px]"
+                  />
+                </Field>
+                <Field label="SecretKey" hint={form.id ? '留空表示不修改已保存的密钥' : undefined}>
+                  <input
+                    type="password"
+                    value={form.secret_access_key}
+                    onChange={(e) => set({ secret_access_key: e.target.value })}
+                    className="input font-mono text-[12px]"
+                    placeholder={form.id ? '••••••••' : ''}
+                  />
+                </Field>
+                <Field label="远程目录" hint="选填">
+                  <input
+                    value={form.basePath}
+                    onChange={(e) => set({ basePath: e.target.value })}
+                    className="input font-mono text-[12px]"
+                    placeholder="images"
+                  />
+                </Field>
+              </div>
+            )}
+
+            {form.driver === 'upyun' && (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Bucket / 服务名">
+                  <input
+                    value={form.bucket}
+                    onChange={(e) => set({ bucket: e.target.value })}
+                    className="input font-mono text-[12px]"
+                  />
+                </Field>
+                <Field label="操作员账号">
+                  <input
+                    value={form.username}
+                    onChange={(e) => set({ username: e.target.value })}
+                    className="input"
+                    autoComplete="off"
+                  />
+                </Field>
+                <Field label="操作员密码" hint={form.id ? '留空表示不修改已保存的密码' : undefined}>
+                  <input
+                    type="password"
+                    value={form.password}
+                    onChange={(e) => set({ password: e.target.value })}
+                    className="input"
+                    placeholder={form.id ? '••••••••' : ''}
+                    autoComplete="new-password"
+                  />
+                </Field>
+                <Field label="远程目录" hint="选填">
+                  <input
+                    value={form.basePath}
+                    onChange={(e) => set({ basePath: e.target.value })}
+                    className="input font-mono text-[12px]"
+                    placeholder="images"
+                  />
+                </Field>
+              </div>
             )}
 
             <div className="grid gap-4 sm:grid-cols-2">

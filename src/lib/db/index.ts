@@ -5,7 +5,7 @@ import { DB_FILE, DATA_DIR, ensureDirs } from '../config';
 import { hashPassword } from '../crypto';
 import * as schema from './schema';
 
-const DDL = `
+export const DDL = `
 CREATE TABLE IF NOT EXISTS role_groups (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
@@ -182,6 +182,224 @@ CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS folders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  parent_id INTEGER,
+  name TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ip_blocks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ip TEXT NOT NULL,
+  reason TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS invite_codes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT NOT NULL UNIQUE,
+  created_by INTEGER NOT NULL DEFAULT 0,
+  used_by INTEGER,
+  used_at INTEGER,
+  expires_at INTEGER,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL);
+
+CREATE TABLE IF NOT EXISTS moderation_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  image_id INTEGER NOT NULL,
+  label TEXT NOT NULL,
+  score INTEGER NOT NULL DEFAULT 0,
+  provider TEXT NOT NULL DEFAULT '',
+  detail TEXT NOT NULL DEFAULT '',
+  action TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL);
+
+CREATE TABLE IF NOT EXISTS login_locks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  key TEXT NOT NULL UNIQUE,
+  failures INTEGER NOT NULL DEFAULT 0,
+  locked_until INTEGER,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS webhooks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  url TEXT NOT NULL,
+  secret TEXT NOT NULL DEFAULT '',
+  events TEXT NOT NULL DEFAULT '*',
+  enabled INTEGER NOT NULL DEFAULT 1,
+  last_status INTEGER,
+  last_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS webhook_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  webhook_id INTEGER NOT NULL,
+  event TEXT NOT NULL,
+  payload TEXT NOT NULL DEFAULT '',
+  status INTEGER,
+  error TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS api_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER,
+  token_id INTEGER,
+  method TEXT NOT NULL,
+  path TEXT NOT NULL,
+  status INTEGER NOT NULL,
+  ip TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_api_logs_created ON api_logs(created_at);
+CREATE INDEX IF NOT EXISTS idx_api_logs_user ON api_logs(user_id);
+
+CREATE TABLE IF NOT EXISTS oauth_accounts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  provider TEXT NOT NULL,
+  provider_uid TEXT NOT NULL,
+  email TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  UNIQUE(provider, provider_uid)
+);
+
+CREATE TABLE IF NOT EXISTS plans (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  price INTEGER NOT NULL,
+  days INTEGER NOT NULL DEFAULT 30,
+  role_group_id INTEGER,
+  bonus_capacity INTEGER NOT NULL DEFAULT 0,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS orders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_no TEXT NOT NULL UNIQUE,
+  user_id INTEGER NOT NULL,
+  plan_id INTEGER NOT NULL,
+  amount INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  pay_driver TEXT NOT NULL DEFAULT '',
+  coupon_code TEXT NOT NULL DEFAULT '',
+  paid_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS coupons (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT NOT NULL UNIQUE,
+  type TEXT NOT NULL DEFAULT 'fixed',
+  value INTEGER NOT NULL,
+  min_amount INTEGER NOT NULL DEFAULT 0,
+  max_use INTEGER NOT NULL DEFAULT 0,
+  used INTEGER NOT NULL DEFAULT 0,
+  expires_at INTEGER,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS tickets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  subject TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ticket_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ticket_id INTEGER NOT NULL,
+  user_id INTEGER NOT NULL,
+  is_admin INTEGER NOT NULL DEFAULT 0,
+  body TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS feedbacks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER,
+  content TEXT NOT NULL,
+  contact TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS pages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  slug TEXT NOT NULL UNIQUE,
+  title TEXT NOT NULL,
+  content TEXT NOT NULL DEFAULT '',
+  enabled INTEGER NOT NULL DEFAULT 1,
+  show_in_nav INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS image_versions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  image_id INTEGER NOT NULL,
+  pathname TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  mimetype TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS favorites (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  image_id INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  UNIQUE(user_id, image_id)
+);
+
+CREATE TABLE IF NOT EXISTS subscriptions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL UNIQUE,
+  plan_id INTEGER,
+  role_group_id INTEGER,
+  bonus_capacity INTEGER NOT NULL DEFAULT 0,
+  expires_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ai_usage (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  day TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(user_id, day, kind)
+);
+
+CREATE TABLE IF NOT EXISTS jobs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  type TEXT NOT NULL,
+  payload TEXT NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL DEFAULT 'queued',
+  priority INTEGER NOT NULL DEFAULT 0,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  max_attempts INTEGER NOT NULL DEFAULT 3,
+  run_at INTEGER NOT NULL DEFAULT 0,
+  locked_at INTEGER,
+  last_error TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_jobs_claim ON jobs(status, run_at, priority);
 `;
 
 function createDb() {
@@ -228,8 +446,34 @@ function migrate(sqlite: Database.Database) {
   addColumn('role_groups', 'min_height', 'min_height INTEGER NOT NULL DEFAULT 0');
   addColumn('role_groups', 'max_height', 'max_height INTEGER NOT NULL DEFAULT 0');
   addColumn('users', 'is_guest', 'is_guest INTEGER NOT NULL DEFAULT 0');
+  addColumn('role_groups', 'compress_quality', 'compress_quality INTEGER NOT NULL DEFAULT 0');
+  addColumn('role_groups', 'max_edge', 'max_edge INTEGER NOT NULL DEFAULT 0');
+  addColumn('role_groups', 'convert_webp', 'convert_webp INTEGER NOT NULL DEFAULT 0');
+  addColumn('role_groups', 'strip_exif', 'strip_exif INTEGER NOT NULL DEFAULT 0');
+  addColumn('role_groups', 'need_review', 'need_review INTEGER NOT NULL DEFAULT 0');
+  addColumn('images', 'review_status', "review_status TEXT NOT NULL DEFAULT 'approved'");
+  addColumn('images', 'description', "description TEXT NOT NULL DEFAULT ''");
+  addColumn('role_groups', 'bind_domain', "bind_domain TEXT NOT NULL DEFAULT ''");
+  addColumn('albums', 'cover_image_id', 'cover_image_id INTEGER');
+  addColumn('images', 'reviewed_by', 'reviewed_by INTEGER');
+  addColumn('images', 'reviewed_at', 'reviewed_at INTEGER');
+  addColumn('images', 'original_size', 'original_size INTEGER NOT NULL DEFAULT 0');
+  addColumn('images', 'views', 'views INTEGER NOT NULL DEFAULT 0');
+  addColumn('images', 'pipeline', "pipeline TEXT NOT NULL DEFAULT ''");
+  addColumn('users', 'totp_secret', 'totp_secret TEXT');
+  addColumn('users', 'totp_backup', 'totp_backup TEXT');
+  addColumn('images', 'folder_id', 'folder_id INTEGER');
+  addColumn('images', 'dhash', "dhash TEXT NOT NULL DEFAULT ''");
+  addColumn('images', 'dominant_color', "dominant_color TEXT NOT NULL DEFAULT ''");
+  addColumn('images', 'exif', "exif TEXT NOT NULL DEFAULT ''");
+  addColumn('images', 'favorites', 'favorites INTEGER NOT NULL DEFAULT 0');
+  addColumn('users', 'theme', "theme TEXT NOT NULL DEFAULT 'system'");
+  addColumn('users', 'vip_expires_at', 'vip_expires_at INTEGER');
+  addColumn('orders', 'transaction_id', "transaction_id TEXT NOT NULL DEFAULT ''");
 
   sqlite.exec('CREATE INDEX IF NOT EXISTS idx_images_expires ON images(expires_at)');
+  sqlite.exec('CREATE INDEX IF NOT EXISTS idx_images_folder ON images(folder_id)');
+  sqlite.exec('CREATE INDEX IF NOT EXISTS idx_images_dhash ON images(dhash)');
 }
 
 /** 首次启动时准备默认角色组、存储与管理员账号 */

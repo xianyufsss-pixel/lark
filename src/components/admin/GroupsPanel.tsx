@@ -22,6 +22,12 @@ type Group = {
   max_height: number;
   allow_guest: boolean;
   retention_days: number;
+  compress_quality: number;
+  max_edge: number;
+  convert_webp: boolean;
+  strip_exif: boolean;
+  need_review: boolean;
+  bind_domain: string;
   permissions: { allow_public: boolean; allow_album_password: boolean; allow_original_download: boolean };
   user_count: number;
   storage_ids: number[];
@@ -48,6 +54,12 @@ const BLANK: Group = {
   max_height: 0,
   allow_guest: false,
   retention_days: 0,
+  compress_quality: 0,
+  max_edge: 0,
+  convert_webp: false,
+  strip_exif: false,
+  need_review: false,
+  bind_domain: '',
   permissions: { allow_public: true, allow_album_password: true, allow_original_download: true },
   user_count: 0,
   storage_ids: [],
@@ -152,6 +164,16 @@ export function GroupsPanel() {
                       <span>每小时 {g.rate_per_hour ? `${g.rate_per_hour} 张` : '不限'}</span>
                       <span>每日 {g.rate_per_day ? `${g.rate_per_day} 张` : '不限'}</span>
                       <span>格式 {g.allowed_ext}</span>
+                      <span>
+                        处理{' '}
+                        {[
+                          g.compress_quality > 0 ? `质量 ${g.compress_quality}` : '',
+                          g.max_edge > 0 ? `长边 ${g.max_edge}` : '',
+                          g.convert_webp ? '转 WebP' : '',
+                          g.strip_exif ? '清 EXIF' : '',
+                        ].filter(Boolean).join(' · ') || '原样存储'}
+                      </span>
+                      {g.need_review && <span className="text-[#a06a1f]">上传后需审核</span>}
                       <span>
                         存储{' '}
                         {g.storage_ids.length === 0
@@ -319,6 +341,71 @@ export function GroupsPanel() {
                 className="input font-mono text-[12px]"
               />
             </Field>
+
+            <div className="rounded-xl border border-line-soft bg-[#fbfaf8] p-3.5">
+              <div className="mb-1 text-[12px] font-medium">图片处理</div>
+              <p className="mb-3 text-[10.5px] leading-relaxed text-muted">
+                上传时按策略重编码，一次编码同时完成缩放、压缩与去 EXIF。动图（GIF / 多帧 WebP）会自动跳过，避免丢帧。
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="压缩质量" hint="1–100；0 表示不重编码，原样存储">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={editing.compress_quality}
+                      onChange={(e) => set({ compress_quality: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })}
+                      className="input"
+                    />
+                    <span className="text-[11.5px] text-muted">/100</span>
+                  </div>
+                </Field>
+                <Field label="长边上限" hint="超过则等比缩小；0 表示不限">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min={0}
+                      value={editing.max_edge}
+                      onChange={(e) => set({ max_edge: Math.max(0, Number(e.target.value) || 0) })}
+                      className="input"
+                    />
+                    <span className="text-[11.5px] text-muted">px</span>
+                  </div>
+                </Field>
+              </div>
+              <div className="mt-3">
+                <Toggle
+                  checked={editing.convert_webp}
+                  onChange={(v) => set({ convert_webp: v })}
+                  label="统一转为 WebP"
+                  description="体积通常比 JPG 小 25–35%，所有现代浏览器都支持"
+                />
+                <Toggle
+                  checked={editing.strip_exif}
+                  onChange={(v) => set({ strip_exif: v })}
+                  label="清除 EXIF 与拍摄信息"
+                  description="去掉相机型号、GPS 坐标等；开启压缩后默认已清除"
+                />
+                <Toggle
+                  checked={editing.need_review}
+                  onChange={(v) => set({ need_review: v })}
+                  label="上传后需管理员审核"
+                  description="新图进入待审列表且不公开，管理员通过后才出现在广场与公开页"
+                />
+              </div>
+
+              <div className="mt-3">
+                <span className="mb-1.5 block text-[11.5px] font-medium text-ink-soft">绑定独立域名</span>
+                <input
+                  className="input h-9 font-mono text-[12px]"
+                  value={editing.bind_domain ?? ''}
+                  onChange={(e) => set({ bind_domain: e.target.value })}
+                  placeholder="img.example.com（链接将使用该域名；需自行解析 CNAME）"
+                />
+                <p className="mt-1 text-[11px] text-muted">该组用户生成的外链会替换为绑定域名，适合 CDN 加速或品牌展示。</p>
+              </div>
+            </div>
 
             <div>
               <span className="mb-1.5 block text-[11.5px] font-medium text-ink-soft">可用存储</span>

@@ -1,9 +1,11 @@
 import { NextRequest } from 'next/server';
 import { desc, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
-import { albums, auditLogs, images, shares, storages, users } from '@/lib/db/schema';
+import { albums, auditLogs, images, shares, storages, users, roleGroups } from '@/lib/db/schema';
+import { getAllSettings } from '@/lib/settings';
 import { getAuthFromRequest } from '@/lib/auth';
 import { apiError, apiOk } from '@/lib/utils';
+import { readHealth } from '@/lib/health';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -30,6 +32,11 @@ export async function GET(req: NextRequest) {
     .from(users)
     .where(sql`${users.isGuest} = 0`);
 
+  const [pendingCount] = await db
+    .select({ c: sql<number>`count(*)` })
+    .from(images)
+    .where(sql`${images.reviewStatus} = 'pending' and ${images.deletedAt} is null`);
+
   const [guestCount] = await db
     .select({ c: sql<number>`count(*)` })
     .from(images)
@@ -41,8 +48,10 @@ export async function GET(req: NextRequest) {
     .from(shares)
     .where(sql`${shares.enabled} = 1`);
 
-  const since = Date.now() - 7 * 24 * 3600 * 1000;
-  const trend = await db
+  const sp = req.nextUrl.searchParams;
+  const days = [7, 30, 90].includes(Number(sp.get('days'))) ? Number(sp.get('days')) : 30;
+  const since = Date.now() - days * 24 * 3600 * 1000;
+  const rawTrend = await db
     .select({
       day: sql<string>`date(${images.createdAt} / 1000, 'unixepoch', 'localtime')`,
       count: sql<number>`count(*)`,
@@ -51,6 +60,26 @@ export async function GET(req: NextRequest) {
     .from(images)
     .where(sql`${images.createdAt} >= ${since}`)
     .groupBy(sql`date(${images.createdAt} / 1000, 'unixepoch', 'localtime')`);
+
+  // 补齐没有上传的日期，前端可以直接画连续折线
+  const byDay = new Map(rawTrend.map((t) => [t.day, t]));
+  const trend: { day: string; count: number; bytes: number }[] = [];
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(Date.now() - i * 86_400_000);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const hit = byDay.get(key);
+    trend.push({ day: key, count: Number(hit?.count ?? 0), bytes: Number(hit?.bytes ?? 0) });
+  }
+
+  // 优化收益：原始体积与实际落盘体积的差额
+  const [saving] = await db
+    .select({
+      original: sql<number>`coalesce(sum(${images.originalSize}), 0)`,
+      stored: sql<number>`coalesce(sum(${images.size}), 0)`,
+      views: sql<number>`coalesce(sum(${images.views}), 0)`,
+    })
+    .from(images)
+    .where(sql`${images.deletedAt} is null`);
 
   const byStorage = await db
     .select({
@@ -100,7 +129,35 @@ export async function GET(req: NextRequest) {
     .from(images)
     .where(sql`${images.createdAt} >= ${todayStart.getTime()}`);
 
+  const health = await readHealth();
+
+  // 配额预警：容量使用率超过阈值的用户
+  const settingsMap = await getAllSettings();
+  const warnPercent = Math.max(1, Number(settingsMap.quota_warn_percent) || 85);
+  const quotaRows = await db
+    .select({
+      id: users.id,
+      name: users.name,
+      used: sql<number>`coalesce((select sum(i.size) from images i where i.user_id = ${users.id} and i.deleted_at is null), 0)`,
+      max: roleGroups.maxCapacity,
+      bonus: sql<number>`coalesce((select s.bonus_capacity from subscriptions s where s.user_id = ${users.id} and (s.expires_at is null or s.expires_at > ${Date.now()})), 0)`,
+    })
+    .from(users)
+    .innerJoin(roleGroups, sql`${users.roleGroupId} = ${roleGroups.id}`)
+    .where(sql`${users.isGuest} = 0 and ${users.isAdmin} = 0`);
+  const quotaAlerts = quotaRows
+    .map((r) => {
+      const cap = Number(r.max) > 0 ? Number(r.max) + Number(r.bonus) : Number(r.bonus);
+      const percent = cap > 0 ? Math.round((Number(r.used) / cap) * 100) : 0;
+      return { id: r.id, name: r.name, used: Number(r.used), max: cap, percent };
+    })
+    .filter((r) => r.max > 0 && r.percent >= warnPercent)
+    .sort((a, b) => b.percent - a.percent)
+    .slice(0, 20);
+
   return apiOk({
+    health,
+    quota_alerts: quotaAlerts,
     totals: {
       images: Number(totals?.imageCount ?? 0),
       bytes: Number(totals?.bytes ?? 0),
@@ -111,8 +168,12 @@ export async function GET(req: NextRequest) {
       active_shares: Number(activeShares?.c ?? 0),
       today_uploads: Number(today?.c ?? 0),
       guest_images: Number(guestCount?.c ?? 0),
+      pending_review: Number(pendingCount?.c ?? 0),
+      views: Number(saving?.views ?? 0),
+      saved_bytes: Math.max(0, Number(saving?.original ?? 0) - Number(saving?.stored ?? 0)),
     },
-    trend: trend.map((t) => ({ day: t.day, count: Number(t.count), bytes: Number(t.bytes) })),
+    days,
+    trend,
     storages: byStorage.map((s) => ({
       id: s.id,
       name: s.name,

@@ -13,6 +13,9 @@ type Row = {
   width: number;
   height: number;
   is_public: boolean;
+  review_status: 'approved' | 'pending' | 'rejected';
+  views: number;
+  original_size: number;
   created_at: number;
   owner: { id: number; name: string; email: string; is_guest: boolean } | null;
 };
@@ -28,9 +31,15 @@ export function AdminImagesPanel() {
   const [userId, setUserId] = useState('');
   const [q, setQ] = useState('');
   const [trash, setTrash] = useState(false);
+  const [review, setReview] = useState('');
+  const [pending, setPending] = useState(0);
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [loading, setLoading] = useState(true);
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [renameTpl, setRenameTpl] = useState('IMG_{n}');
+  const [renameStart, setRenameStart] = useState('1');
+  const [renameBusy, setRenameBusy] = useState(false);
 
   useEffect(() => {
     void (async () => {
@@ -40,19 +49,24 @@ export function AdminImagesPanel() {
     })();
   }, []);
 
-  const load = useCallback(async (p: number, uid: string, keyword: string, isTrash: boolean) => {
+  const load = useCallback(async (p: number, uid: string, keyword: string, isTrash: boolean, rev: string) => {
     setLoading(true);
     try {
       const sp = new URLSearchParams({ scope: 'all', page: String(p), per_page: '40' });
       if (uid) sp.set('user_id', uid);
       if (keyword) sp.set('q', keyword);
       if (isTrash) sp.set('trash', '1');
+      if (rev) sp.set('review', rev);
       const res = await fetch(`/api/v2/images?${sp.toString()}`, { cache: 'no-store' });
       const json = await res.json();
       if (json.status !== 'success') throw new Error(json.message || '加载失败');
       setRows(json.data.data);
       setMeta(json.data.meta);
       setSelected(new Set());
+      const cnt = await fetch('/api/v2/admin/images/review', { cache: 'no-store' })
+        .then((r) => r.json())
+        .catch(() => null);
+      if (cnt?.status === 'success') setPending(cnt.data.pending);
     } catch (err) {
       toast(err instanceof Error ? err.message : '加载失败', 'error');
     } finally {
@@ -61,9 +75,9 @@ export function AdminImagesPanel() {
   }, []);
 
   useEffect(() => {
-    void load(page, userId, q, trash);
+    void load(page, userId, q, trash, review);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, userId, trash]);
+  }, [page, userId, trash, review]);
 
   async function removeSelected(force: boolean) {
     if (selected.size === 0) return;
@@ -78,7 +92,47 @@ export function AdminImagesPanel() {
       const json = await res.json();
       if (json.status !== 'success') throw new Error(json.message || '操作失败');
       toast(`${label} ${selected.size} 张`);
-      void load(page, userId, q, trash);
+      void load(page, userId, q, trash, review);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '操作失败', 'error');
+    }
+  }
+
+  async function renameSelected() {
+    if (selected.size === 0) return;
+    if (!renameTpl.trim()) return toast('请填写命名模板', 'error');
+    setRenameBusy(true);
+    try {
+      const res = await fetch('/api/v2/admin/images/rename', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: [...selected], template: renameTpl, start: Number(renameStart) || 1 }),
+      });
+      const json = await res.json();
+      if (json.status !== 'success') throw new Error(json.message || '重命名失败');
+      toast(`已重命名 ${json.data.updated} 张（外链不变）`);
+      setRenameOpen(false);
+      void load(page, userId, q, trash, review);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '重命名失败', 'error');
+    } finally {
+      setRenameBusy(false);
+    }
+  }
+
+  async function reviewSelected(action: 'approve' | 'reject') {
+    if (selected.size === 0) return;
+    const label = action === 'approve' ? '通过' : '拒绝';
+    try {
+      const res = await fetch('/api/v2/admin/images/review', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: [...selected], action }),
+      });
+      const json = await res.json();
+      if (json.status !== 'success') throw new Error(json.message || '操作失败');
+      toast(`已${label} ${json.data.updated} 张`);
+      void load(page, userId, q, trash, review);
     } catch (err) {
       toast(err instanceof Error ? err.message : '操作失败', 'error');
     }
@@ -117,7 +171,7 @@ export function AdminImagesPanel() {
           onSubmit={(e) => {
             e.preventDefault();
             setPage(1);
-            void load(1, userId, q, trash);
+            void load(1, userId, q, trash, review);
           }}
         >
           <input
@@ -130,6 +184,20 @@ export function AdminImagesPanel() {
             搜索
           </button>
         </form>
+
+        <select
+          value={review}
+          onChange={(e) => {
+            setReview(e.target.value);
+            setPage(1);
+          }}
+          className="h-8 rounded-lg border border-line bg-surface px-2 text-[12px] outline-none focus:border-accent/50"
+        >
+          <option value="">全部状态</option>
+          <option value="pending">待审核{pending > 0 ? `（${pending}）` : ''}</option>
+          <option value="approved">已通过</option>
+          <option value="rejected">已拒绝</option>
+        </select>
 
         <label className="flex items-center gap-1.5 text-[12px] text-ink-soft">
           <input
@@ -149,6 +217,18 @@ export function AdminImagesPanel() {
         {selected.size > 0 && (
           <div className="ml-auto flex items-center gap-1.5">
             <span className="text-[11.5px] text-muted">已选 {selected.size} 张</span>
+            <button
+              onClick={() => void reviewSelected('approve')}
+              className="h-8 rounded-lg bg-[#2f7a4f] px-2.5 text-[11.5px] text-white transition hover:brightness-110"
+            >
+              通过并公开
+            </button>
+            <button onClick={() => void reviewSelected('reject')} className="btn-outline h-8 px-2.5 text-[11.5px]">
+              拒绝
+            </button>
+            <button onClick={() => setRenameOpen(true)} className="btn-outline h-8 px-2.5 text-[11.5px]">
+              批量重命名
+            </button>
             <button onClick={() => void removeSelected(false)} className="btn-outline h-8 px-2.5 text-[11.5px]">
               移入回收站
             </button>
@@ -187,7 +267,21 @@ export function AdminImagesPanel() {
                 <div className="truncate text-[12px] font-medium">{r.filename}</div>
                 <div className="truncate text-[10.5px] text-muted">
                   {formatBytes(r.size)} · {r.width}×{r.height}
-                  {!r.is_public && <span className="ml-1.5 text-[#b06a1f]">私有</span>}
+                  {r.original_size > r.size && (
+                    <span className="ml-1.5 text-[#2f7a4f]">
+                      省 {Math.round((1 - r.size / r.original_size) * 100)}%
+                    </span>
+                  )}
+                  {r.views > 0 && <span className="ml-1.5">{r.views} 次浏览</span>}
+                  {r.review_status === 'pending' && (
+                    <span className="ml-1.5 rounded bg-[#fdf1dd] px-1 py-px text-[10px] text-[#96631a]">待审核</span>
+                  )}
+                  {r.review_status === 'rejected' && (
+                    <span className="ml-1.5 rounded bg-[#fbeaea] px-1 py-px text-[10px] text-[#a33]">已拒绝</span>
+                  )}
+                  {r.review_status === 'approved' && !r.is_public && (
+                    <span className="ml-1.5 text-[#b06a1f]">私有</span>
+                  )}
                 </div>
               </div>
               <div className="hidden w-[130px] shrink-0 truncate text-[11px] text-ink-soft sm:block">
@@ -232,6 +326,47 @@ export function AdminImagesPanel() {
           </div>
         )}
       </div>
+
+      {renameOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setRenameOpen(false)}>
+          <div className="card w-full max-w-[420px] p-5" onClick={(e) => e.stopPropagation()}>
+            <h2 className="text-[15px] font-medium">批量重命名</h2>
+            <p className="mt-1 text-[12px] leading-relaxed text-muted">
+              将选中的 {selected.size} 张图片按模板重命名。只改显示名称，外链不受影响。
+            </p>
+            <div className="mt-4 space-y-3">
+              <div>
+                <label className="mb-1 block text-[11.5px] font-medium text-muted">命名模板</label>
+                <input
+                  value={renameTpl}
+                  onChange={(e) => setRenameTpl(e.target.value)}
+                  className="input h-10 w-full text-[12.5px]"
+                  placeholder="如 旅行_{n} 或 {name}_副本"
+                />
+                <p className="mt-1.5 text-[11px] leading-relaxed text-muted">
+                  占位符：<code className="font-mono">{'{name}'}</code> 原名 · <code className="font-mono">{'{n}'}</code> 序号 · <code className="font-mono">{'{ext}'}</code> 扩展名。序号从下方数字开始。
+                </p>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11.5px] font-medium text-muted">起始序号</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={renameStart}
+                  onChange={(e) => setRenameStart(e.target.value)}
+                  className="input h-10 w-24 text-center text-[12.5px]"
+                />
+              </div>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button onClick={() => setRenameOpen(false)} className="btn-ghost h-9 px-4 text-[12.5px]">取消</button>
+              <button onClick={() => void renameSelected()} disabled={renameBusy} className="btn-primary h-9 px-4 text-[12.5px] disabled:opacity-50">
+                {renameBusy ? '处理中…' : '确认重命名'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

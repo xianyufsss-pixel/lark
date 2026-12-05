@@ -41,6 +41,12 @@ export async function GET(req: NextRequest) {
       max_height: g.maxHeight,
       allow_guest: !!g.allowGuest,
       retention_days: g.retentionDays,
+      compress_quality: g.compressQuality,
+      max_edge: g.maxEdge,
+      convert_webp: !!g.convertWebp,
+      strip_exif: !!g.stripExif,
+      need_review: !!g.needReview,
+      bind_domain: g.bindDomain || '',
       permissions: groupPermissions(g),
       user_count: countMap.get(g.id) ?? 0,
       storage_ids: links.filter((l) => l.roleGroupId === g.id).map((l) => l.storageId),
@@ -63,6 +69,12 @@ type GroupBody = {
   max_height?: number;
   allow_guest?: boolean;
   retention_days?: number;
+  compress_quality?: number;
+  max_edge?: number;
+  convert_webp?: boolean;
+  strip_exif?: boolean;
+  need_review?: boolean;
+  bind_domain?: string;
   permissions?: { allow_public?: boolean; allow_album_password?: boolean; allow_original_download?: boolean };
   is_default?: boolean;
   storage_ids?: number[];
@@ -112,6 +124,12 @@ export async function POST(req: NextRequest) {
       maxHeight: Math.max(0, Number(body.max_height) || 0),
       allowGuest: body.allow_guest ? 1 : 0,
       retentionDays: Math.max(0, Number(body.retention_days) || 0),
+      compressQuality: Math.min(100, Math.max(0, Number(body.compress_quality) || 0)),
+      maxEdge: Math.max(0, Number(body.max_edge) || 0),
+      convertWebp: body.convert_webp ? 1 : 0,
+      stripExif: body.strip_exif ? 1 : 0,
+      needReview: body.need_review ? 1 : 0,
+      bindDomain: String(body.bind_domain ?? '').trim().replace(/^https?:\/\//, '').replace(/\/+$/, '').slice(0, 120),
       permissions: serializePermissions(body.permissions),
       createdAt: Date.now(),
     })
@@ -143,6 +161,14 @@ export async function PATCH(req: NextRequest) {
   if (body.rate_per_day !== undefined) patch.ratePerDay = Math.max(0, Number(body.rate_per_day) || 0);
   if (body.max_concurrent !== undefined) patch.maxConcurrent = Math.max(0, Number(body.max_concurrent) || 0);
   if (body.min_width !== undefined) patch.minWidth = Math.max(0, Number(body.min_width) || 0);
+  if (body.compress_quality !== undefined) patch.compressQuality = Math.min(100, Math.max(0, Number(body.compress_quality) || 0));
+  if (body.max_edge !== undefined) patch.maxEdge = Math.max(0, Number(body.max_edge) || 0);
+  if (body.convert_webp !== undefined) patch.convertWebp = body.convert_webp ? 1 : 0;
+  if (body.strip_exif !== undefined) patch.stripExif = body.strip_exif ? 1 : 0;
+  if (body.need_review !== undefined) patch.needReview = body.need_review ? 1 : 0;
+  if (body.bind_domain !== undefined) {
+    patch.bindDomain = String(body.bind_domain).trim().replace(/^https?:\/\//, '').replace(/\/+$/, '').slice(0, 120);
+  }
   if (body.max_width !== undefined) patch.maxWidth = Math.max(0, Number(body.max_width) || 0);
   if (body.min_height !== undefined) patch.minHeight = Math.max(0, Number(body.min_height) || 0);
   if (body.max_height !== undefined) patch.maxHeight = Math.max(0, Number(body.max_height) || 0);

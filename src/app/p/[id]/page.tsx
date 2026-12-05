@@ -192,7 +192,7 @@ export default async function PhotoPage({ params }: { params: Promise<{ id: stri
         )}
       </main>
 
-      <SiteFooter siteName={site.siteName} />
+      <SiteFooter siteName={site.siteName} lang={lang} icp={site.appearance.icp} links={site.appearance.footerLinks} />
     </div>
   );
 }

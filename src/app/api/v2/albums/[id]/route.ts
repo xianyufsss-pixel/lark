@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { albums, images } from '@/lib/db/schema';
 import { getAuthFromRequest } from '@/lib/auth';
@@ -20,10 +20,23 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
     name?: string;
     is_public?: boolean;
     password?: string | null;
+    cover_image_id?: number | null;
   };
   const patch: Record<string, unknown> = {};
   if (body.name?.trim()) patch.name = body.name.trim().slice(0, 60);
   if (body.is_public !== undefined) patch.isPublic = body.is_public ? 1 : 0;
+  if (body.cover_image_id !== undefined) {
+    const cid = body.cover_image_id ? Number(body.cover_image_id) : null;
+    if (cid) {
+      const [cover] = await db
+        .select({ id: images.id })
+        .from(images)
+        .where(and(eq(images.id, cid), eq(images.userId, auth.user.id), isNull(images.deletedAt)))
+        .limit(1);
+      if (!cover) return apiError('封面图不存在或不属于当前用户', 422);
+    }
+    patch.coverImageId = cid;
+  }
 
   if (body.password !== undefined) {
     if (body.password) {
@@ -50,6 +63,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
     name: updated.name,
     is_public: !!updated.isPublic,
     has_password: !!updated.password,
+    cover_image_id: updated.coverImageId ?? null,
   });
 }
 

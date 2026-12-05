@@ -170,7 +170,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Sear
         <PhotoGrid initial={result.items} total={result.total} q={q || undefined} sort={sort} perPage={30} />
       </main>
 
-      <SiteFooter siteName={site.siteName} lang={lang} />
+      <SiteFooter siteName={site.siteName} lang={lang} icp={site.appearance.icp} links={site.appearance.footerLinks} />
     </div>
   );
 }

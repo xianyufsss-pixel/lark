@@ -5,9 +5,10 @@ import { useSearchParams } from 'next/navigation';
 import { useWorkspace } from '@/components/Workspace';
 import { useUploader } from '@/components/Uploader';
 import { ImageDrawer } from '@/components/ImageDrawer';
+import { QrCode, downloadQrCode } from '@/components/QrCode';
 import { toast } from '@/lib/toast';
 import { withOrigin } from '@/lib/link';
-import { formatBytes } from '@/lib/utils';
+import { cn, formatBytes } from '@/lib/utils';
 import type { ApiImage, ImageMeta } from '@/lib/types';
 
 export function DashboardView() {
@@ -29,6 +30,13 @@ export function DashboardView() {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [detail, setDetail] = useState<ApiImage | null>(null);
   const [busy, setBusy] = useState(false);
+  const [filters, setFilters] = useState({ tag: '', minMb: '', maxMb: '', from: '', to: '', sort: 'created' });
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [folderId, setFolderId] = useState<number | '' | null>('');
+  const [folders, setFolders] = useState<{ id: number; name: string; image_count: number; parent_id: number | null }[]>([]);
+  const [folderCount, setFolderCount] = useState({ uncategorized: 0 });
+  const [folderModal, setFolderModal] = useState(false);
+  const [newFolderName, setNewFolderName] = useState('');
 
   const albumId = albumParam ? Number(albumParam) : null;
   const albumName = albumId ? albums.find((a) => a.id === albumId)?.name : null;
@@ -38,9 +46,26 @@ export function DashboardView() {
     return () => clearTimeout(t);
   }, [q]);
 
+  const loadFolders = async () => {
+    try {
+      const res = await fetch('/api/v2/folders', { cache: 'no-store' });
+      const json = await res.json();
+      if (json.status === 'success') {
+        setFolders(json.data.data);
+        setFolderCount({ uncategorized: json.data.uncategorized ?? 0 });
+      }
+    } catch {
+      /* ignore */
+    }
+  };
+
+  useEffect(() => {
+    void loadFolders();
+  }, []);
+
   useEffect(() => {
     setSelected(new Set());
-  }, [albumId, trash, debouncedQ, guestScope]);
+  }, [albumId, trash, debouncedQ, guestScope, filters, folderId]);
 
   const load = async (page: number, append: boolean) => {
     if (append) setLoadingMore(true);
@@ -50,9 +75,16 @@ export function DashboardView() {
     sp.set('page', String(page));
     sp.set('per_page', '30');
     if (albumId) sp.set('album_id', String(albumId));
+    if (folderId !== '') sp.set('folder_id', folderId === null ? '0' : String(folderId));
     if (trash) sp.set('trash', '1');
     if (guestScope) sp.set('owner', 'guest');
     if (debouncedQ) sp.set('q', debouncedQ);
+    if (filters.tag.trim()) sp.set('tag', filters.tag.trim());
+    if (filters.minMb) sp.set('min_size', String(Math.round(Number(filters.minMb) * 1024 * 1024)));
+    if (filters.maxMb) sp.set('max_size', String(Math.round(Number(filters.maxMb) * 1024 * 1024)));
+    if (filters.from) sp.set('from', String(new Date(filters.from).getTime()));
+    if (filters.to) sp.set('to', String(new Date(filters.to).getTime() + 86_400_000 - 1));
+    if (filters.sort !== 'created') sp.set('sort', filters.sort);
 
     try {
       const res = await fetch(`/api/v2/images?${sp.toString()}`, { cache: 'no-store' });
@@ -75,14 +107,14 @@ export function DashboardView() {
   useEffect(() => {
     void load(1, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [albumId, trash, debouncedQ, guestScope]);
+  }, [albumId, trash, debouncedQ, guestScope, filters, folderId]);
 
   useEffect(() => {
     const handler = () => void load(1, false);
     window.addEventListener('lark:uploaded', handler);
     return () => window.removeEventListener('lark:uploaded', handler);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [albumId, trash, debouncedQ, guestScope]);
+  }, [albumId, trash, debouncedQ, guestScope, filters, folderId]);
 
   const toggle = (id: number) => {
     setSelected((prev) => {
@@ -123,7 +155,60 @@ export function DashboardView() {
     }
   };
 
+  const moveSelected = async (target: number | null) => {
+    if (selected.size === 0) return;
+    setBusy(true);
+    try {
+      const res = await fetch('/api/v2/images', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: [...selected], folder_id: target }),
+      });
+      const json = await res.json();
+      if (json.status !== 'success') return toast(json.message || '移动失败', 'error');
+      toast(target === null ? '已移到未分类' : '已移动到文件夹');
+      setSelected(new Set());
+      void load(1, false);
+      void loadFolders();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const createFolder = async () => {
+    const name = newFolderName.trim();
+    if (!name) return toast('请输入文件夹名称', 'error');
+    const res = await fetch('/api/v2/folders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+    const json = await res.json();
+    if (json.status !== 'success') return toast(json.message || '创建失败', 'error');
+    setNewFolderName('');
+    toast('文件夹已创建');
+    void loadFolders();
+  };
+
+  const deleteFolder = async (id: number) => {
+    if (!window.confirm('删除文件夹？其中的图片会移回未分类，不会被删除。')) return;
+    const res = await fetch(`/api/v2/folders?id=${id}`, { method: 'DELETE' });
+    const json = await res.json();
+    if (json.status !== 'success') return toast(json.message || '删除失败', 'error');
+    if (folderId === id) setFolderId('');
+    toast('文件夹已删除');
+    void loadFolders();
+  };
+
   const totalSize = useMemo(() => images.reduce((s, i) => s + i.size, 0), [images]);
+  const activeFilters = [
+    filters.tag.trim(),
+    filters.minMb,
+    filters.maxMb,
+    filters.from,
+    filters.to,
+    filters.sort !== 'created' ? '1' : '',
+  ].filter(Boolean).length;
 
   return (
     <div className="min-h-dvh">
@@ -161,6 +246,39 @@ export function DashboardView() {
               />
             </div>
 
+            <button
+              onClick={() => setFilterOpen((v) => !v)}
+              className={cn(
+                'hidden h-9 items-center gap-1.5 rounded-xl border px-3 text-[12.5px] transition sm:inline-flex',
+                filterOpen || activeFilters > 0
+                  ? 'border-accent/40 bg-accent-soft text-accent'
+                  : 'border-line bg-surface text-ink-soft hover:border-[#d6d3c9]',
+              )}
+            >
+              <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.6">
+                <path d="M2.5 4h11M4.5 8h7M6.5 12h3" strokeLinecap="round" />
+              </svg>
+              筛选
+              {activeFilters > 0 && (
+                <span className="rounded-full bg-accent px-1.5 text-[10px] leading-[15px] text-white">
+                  {activeFilters}
+                </span>
+              )}
+            </button>
+
+            {!trash && !guestScope && (
+              <button
+                onClick={() => setFolderModal(true)}
+                className="hidden h-9 items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-[12.5px] text-ink-soft transition hover:border-[#d6d3c9] sm:inline-flex"
+                title="管理文件夹"
+              >
+                <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.6">
+                  <path d="M2 4.5A1.5 1.5 0 0 1 3.5 3H6l1.5 1.5h5A1.5 1.5 0 0 1 14 6v5.5A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5v-7Z" strokeLinejoin="round" />
+                </svg>
+                文件夹
+              </button>
+            )}
+
             {!trash && !guestScope && (
               <div className="flex items-center gap-2">
                 <button
@@ -184,6 +302,103 @@ export function DashboardView() {
           </div>
         </div>
       </header>
+
+      {filterOpen && (
+        <div className="border-b border-line/70 bg-[#fbfaf7] px-5 py-3.5 lg:px-9">
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="flex flex-col gap-1">
+              <span className="text-[10.5px] text-muted">文件夹</span>
+              <select
+                value={folderId === null ? '0' : folderId === '' ? '' : String(folderId)}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setFolderId(v === '' ? '' : v === '0' ? null : Number(v));
+                }}
+                className="h-8 rounded-lg border border-line bg-surface px-2 text-[12px] outline-none focus:border-accent/50"
+              >
+                <option value="">全部图片</option>
+                <option value="0">未分类（{folderCount.uncategorized}）</option>
+                {folders.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}（{f.image_count}）
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[10.5px] text-muted">标签</span>
+              <input
+                value={filters.tag}
+                onChange={(e) => setFilters({ ...filters, tag: e.target.value })}
+                placeholder="例如 渐变"
+                className="h-8 w-[130px] rounded-lg border border-line bg-surface px-2.5 text-[12px] outline-none focus:border-accent/50"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[10.5px] text-muted">最小体积（MB）</span>
+              <input
+                type="number"
+                min={0}
+                value={filters.minMb}
+                onChange={(e) => setFilters({ ...filters, minMb: e.target.value })}
+                placeholder="0"
+                className="h-8 w-[110px] rounded-lg border border-line bg-surface px-2.5 text-[12px] outline-none focus:border-accent/50"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[10.5px] text-muted">最大体积（MB）</span>
+              <input
+                type="number"
+                min={0}
+                value={filters.maxMb}
+                onChange={(e) => setFilters({ ...filters, maxMb: e.target.value })}
+                placeholder="不限"
+                className="h-8 w-[110px] rounded-lg border border-line bg-surface px-2.5 text-[12px] outline-none focus:border-accent/50"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[10.5px] text-muted">起始日期</span>
+              <input
+                type="date"
+                value={filters.from}
+                onChange={(e) => setFilters({ ...filters, from: e.target.value })}
+                className="h-8 rounded-lg border border-line bg-surface px-2 text-[12px] outline-none focus:border-accent/50"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[10.5px] text-muted">结束日期</span>
+              <input
+                type="date"
+                value={filters.to}
+                onChange={(e) => setFilters({ ...filters, to: e.target.value })}
+                className="h-8 rounded-lg border border-line bg-surface px-2 text-[12px] outline-none focus:border-accent/50"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[10.5px] text-muted">排序</span>
+              <select
+                value={filters.sort}
+                onChange={(e) => setFilters({ ...filters, sort: e.target.value })}
+                className="h-8 rounded-lg border border-line bg-surface px-2 text-[12px] outline-none focus:border-accent/50"
+              >
+                <option value="created">最新上传</option>
+                <option value="size">文件最大</option>
+                <option value="views">访问最多</option>
+              </select>
+            </label>
+            {activeFilters > 0 && (
+              <button
+                onClick={() =>
+                  setFilters({ tag: '', minMb: '', maxMb: '', from: '', to: '', sort: 'created' })
+                }
+                className="mb-0.5 text-[11.5px] text-muted underline-offset-2 hover:text-ink hover:underline"
+              >
+                清空筛选
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="px-5 py-5 lg:px-9 lg:py-6">
         {guestScope && (
@@ -282,13 +497,32 @@ export function DashboardView() {
               </button>
             </>
           ) : (
-            <button
-              onClick={() => void batch('trash')}
-              disabled={busy}
-              className="rounded-lg px-2.5 py-1 text-[12.5px] text-[#ff9d9d] hover:bg-white/10 disabled:opacity-50"
-            >
-              移入回收站
-            </button>
+            <>
+              <select
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (!v) return;
+                  void moveSelected(v === '0' ? null : Number(v));
+                  e.target.value = '';
+                }}
+                disabled={busy}
+                defaultValue=""
+                className="rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[12px] text-white outline-none disabled:opacity-50"
+              >
+                <option value="" disabled>移到文件夹…</option>
+                <option value="0">未分类</option>
+                {folders.map((f) => (
+                  <option key={f.id} value={f.id}>{f.name}</option>
+                ))}
+              </select>
+              <button
+                onClick={() => void batch('trash')}
+                disabled={busy}
+                className="rounded-lg px-2.5 py-1 text-[12.5px] text-[#ff9d9d] hover:bg-white/10 disabled:opacity-50"
+              >
+                移入回收站
+              </button>
+            </>
           )}
           <span className="h-4 w-px bg-white/15" />
           <button
@@ -297,6 +531,78 @@ export function DashboardView() {
           >
             取消
           </button>
+        </div>
+      )}
+
+      {folderModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-5 backdrop-blur-sm animate-fade"
+          onClick={() => setFolderModal(false)}
+        >
+          <div
+            className="w-full max-w-[420px] animate-scale-in rounded-2xl border border-line bg-surface p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-[16px] font-semibold">管理文件夹</h2>
+              <button
+                onClick={() => setFolderModal(false)}
+                className="rounded-lg p-1 text-muted hover:bg-black/5 hover:text-ink"
+              >
+                <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6">
+                  <path d="M4 4l8 8M12 4l-8 8" strokeLinecap="round" />
+                </svg>
+              </button>
+            </div>
+            <p className="mt-1 text-[12px] text-muted">用文件夹给图片分类，可在筛选栏快速切换。</p>
+
+            <div className="mt-4 flex gap-2">
+              <input
+                value={newFolderName}
+                onChange={(e) => setNewFolderName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void createFolder();
+                }}
+                placeholder="新文件夹名称"
+                className="input h-10 flex-1"
+              />
+              <button onClick={() => void createFolder()} disabled={!newFolderName.trim()} className="btn-primary h-10 px-4 text-[12.5px]">
+                新建
+              </button>
+            </div>
+
+            <div className="mt-4 max-h-[280px] space-y-1 overflow-y-auto">
+              {folders.length === 0 && (
+                <p className="py-6 text-center text-[12.5px] text-muted">还没有文件夹，先新建一个吧。</p>
+              )}
+              {folders.map((f) => (
+                <div key={f.id} className="flex items-center justify-between rounded-lg border border-line-soft px-3 py-2">
+                  <button
+                    onClick={() => {
+                      setFolderId(f.id);
+                      setFolderModal(false);
+                    }}
+                    className="flex min-w-0 items-center gap-2 text-left text-[12.5px] hover:text-accent"
+                  >
+                    <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 shrink-0 text-muted" fill="none" stroke="currentColor" strokeWidth="1.5">
+                      <path d="M2 4.5A1.5 1.5 0 0 1 3.5 3H6l1.5 1.5h5A1.5 1.5 0 0 1 14 6v5.5A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5v-7Z" strokeLinejoin="round" />
+                    </svg>
+                    <span className="truncate">{f.name}</span>
+                    <span className="shrink-0 text-[11px] text-muted">{f.image_count} 张</span>
+                  </button>
+                  <button
+                    onClick={() => void deleteFolder(f.id)}
+                    className="ml-2 shrink-0 rounded p-1 text-muted hover:bg-danger-soft hover:text-danger"
+                    title="删除文件夹"
+                  >
+                    <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.5">
+                      <path d="M3 4h10M6 4V3h4v1m-6 0 .5 9h7L12 4" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       )}
 
@@ -360,6 +666,7 @@ function ImageCard({
 }) {
   const [loaded, setLoaded] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -395,6 +702,7 @@ function ImageCard({
   }
 
   return (
+    <>
     <div
       onClick={onOpen}
       className={`group relative mb-3.5 break-inside-avoid cursor-pointer overflow-hidden rounded-xl border bg-surface transition-all duration-200 ${
@@ -451,6 +759,18 @@ function ImageCard({
         <button
           onClick={(e) => {
             e.stopPropagation();
+            setQrOpen(true);
+          }}
+          className="flex h-7 w-7 items-center justify-center rounded-md bg-black/30 text-white backdrop-blur transition hover:bg-black/50"
+          title="二维码"
+        >
+          <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="currentColor">
+            <path d="M2 2h5v5H2V2Zm1.5 1.5v2h2v-2h-2ZM9 2h5v5H9V2Zm1.5 1.5v2h2v-2h-2ZM2 9h5v5H2V9Zm1.5 1.5v2h2v-2h-2ZM9 9h2v2H9V9Zm3 0h2v2h-2V9Zm-3 3h2v2H9v-2Zm3 0h2v2h-2v-2Z" />
+          </svg>
+        </button>
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
             setMenu((v) => !v);
           }}
           className="flex h-7 w-7 items-center justify-center rounded-md bg-black/30 text-white backdrop-blur transition hover:bg-black/50"
@@ -486,6 +806,36 @@ function ImageCard({
         </div>
       </div>
     </div>
+
+    {qrOpen && (
+      <div
+        className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-5 backdrop-blur-sm animate-fade"
+        onClick={() => setQrOpen(false)}
+      >
+        <div
+          className="animate-scale-in rounded-2xl border border-line bg-surface p-6 text-center shadow-2xl"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <h3 className="text-[15px] font-semibold">扫码打开图片</h3>
+          <p className="mt-1 text-[11.5px] text-muted">{image.filename}</p>
+          <div className="mt-4 rounded-xl bg-white p-3">
+            <QrCode text={image.links.url} size={200} />
+          </div>
+          <div className="mt-4 flex gap-2">
+            <button
+              onClick={() => void downloadQrCode(image.links.url, `qr-${image.filename.replace(/\.[^.]+$/, '')}.png`)}
+              className="btn-outline h-9 flex-1 text-[12.5px]"
+            >
+              下载二维码
+            </button>
+            <button onClick={() => setQrOpen(false)} className="btn-primary h-9 flex-1 text-[12.5px]">
+              关闭
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
+    </>
   );
 }
 

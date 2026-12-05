@@ -10,6 +10,7 @@ import { serializeImage } from '@/lib/serialize';
 import { storeImage } from '@/lib/upload-core';
 import { MIME_BY_EXT } from '@/lib/imaging';
 import { dropChunks, mergeChunks, safeUploadId } from '@/lib/chunks';
+import { storagesForRole } from '@/lib/roles';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -55,6 +56,15 @@ export async function POST(req: NextRequest) {
       .where(and(eq(albums.id, albumId), eq(albums.userId, user.id)))
       .limit(1);
     if (!owned) albumId = null;
+  }
+
+  const requestedStorage = Number(body.storage_id) || null;
+  if (requestedStorage) {
+    const allowed = await storagesForRole(user.roleGroupId);
+    if (!allowed.some((s) => s.id === requestedStorage)) {
+      await dropChunks(user.id, uploadId);
+      return apiError('所选存储策略不可用', 403);
+    }
   }
 
   const ext = (filename.split('.').pop() || '').toLowerCase().replace('jpeg', 'jpg');

@@ -1,4 +1,12 @@
+x-app-env: &app-env
+  LARK_DATA_DIR: /app/data
+  LARK_PUBLIC_URL: ${LARK_PUBLIC_URL:-}
+  LARK_SECRET: ${LARK_SECRET:-}
+  ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@lark.local}
+  ADMIN_PASSWORD: ${ADMIN_PASSWORD:-lark1234}
+
 services:
+  # Web 进程：只负责收流与写元数据
   lark:
     build: .
     container_name: lark
@@ -8,8 +16,30 @@ services:
     volumes:
       - ./data:/app/data
     environment:
-      LARK_DATA_DIR: /app/data
-      LARK_PUBLIC_URL: ${LARK_PUBLIC_URL:-}
-      LARK_SECRET: ${LARK_SECRET:-}
-      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@lark.local}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-lark1234}
+      <<: *app-env
+    depends_on: [worker, scheduler]
+
+  # 队列 Worker：消费 jobs 表（缩略图预热/异步审核/AI 标签/Webhook 投递）
+  # 可水平扩容：docker compose up -d --scale worker=3
+  worker:
+    build: .
+    container_name: lark-worker
+    restart: unless-stopped
+    command: ['pnpm', 'worker']
+    volumes:
+      - ./data:/app/data
+    environment:
+      <<: *app-env
+      LARK_WORKER_POLL_MS: ${LARK_WORKER_POLL_MS:-1500}
+
+  # 计划任务调度器：清理/巡检/队列回收/每日备份
+  scheduler:
+    build: .
+    container_name: lark-scheduler
+    restart: unless-stopped
+    command: ['pnpm', 'scheduler']
+    volumes:
+      - ./data:/app/data
+    environment:
+      <<: *app-env
+      LARK_KEEP_BACKUPS: ${LARK_KEEP_BACKUPS:-7}

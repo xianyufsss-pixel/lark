@@ -6,6 +6,7 @@ import { images, storageRoleGroup, storages } from '@/lib/db/schema';
 import { getAuthFromRequest } from '@/lib/auth';
 import { apiError, apiOk } from '@/lib/utils';
 import { decryptJSON, encryptJSON } from '@/lib/crypto';
+import { probeStorage } from '@/lib/health';
 import { getDriver } from '@/lib/drivers';
 
 export const runtime = 'nodejs';
@@ -30,11 +31,17 @@ type StorageConfig = {
   // WebDAV
   url?: string;
   username?: string;
+  // 七牛
+  zone?: string;
+  accessKey?: string;
+  secretKey?: string;
+  // 又拍云
+  operator?: string;
   // 通用
   basePath?: string;
 };
 
-const DRIVERS = ['local', 's3', 'ftp', 'sftp', 'webdav'] as const;
+const DRIVERS = ['local', 's3', 'ftp', 'sftp', 'webdav', 'qiniu', 'upyun'] as const;
 type DriverName = (typeof DRIVERS)[number];
 
 /** 前端只拿到「是否已设置」，密码类字段永不回显 */
@@ -75,6 +82,23 @@ function maskConfig(storage: { driver: string; config: string }) {
     return {
       url: cfg.url || '',
       username: cfg.username || '',
+      basePath: cfg.basePath || '',
+      has_secret: !!cfg.password,
+    };
+  }
+  if (storage.driver === 'qiniu') {
+    return {
+      bucket: cfg.bucket || '',
+      zone: cfg.zone || 'z0',
+      access_key_id: cfg.accessKey || '',
+      basePath: cfg.basePath || '',
+      has_secret: !!cfg.secretKey,
+    };
+  }
+  if (storage.driver === 'upyun') {
+    return {
+      bucket: cfg.bucket || '',
+      username: cfg.operator || '',
       basePath: cfg.basePath || '',
       has_secret: !!cfg.password,
     };
@@ -154,6 +178,25 @@ function mergeConfig(driver: DriverName, body: Record<string, unknown>, previous
     };
   }
 
+  if (driver === 'qiniu') {
+    return {
+      bucket: str(['bucket'], previous?.bucket || ''),
+      zone: str(['zone'], previous?.zone || 'z0'),
+      accessKey: keep(['access_key_id', 'accessKey'], previous?.accessKey),
+      secretKey: keep(['secret_access_key', 'secretKey'], previous?.secretKey),
+      basePath: str(['basePath', 'base_path'], previous?.basePath || ''),
+    };
+  }
+
+  if (driver === 'upyun') {
+    return {
+      bucket: str(['bucket'], previous?.bucket || ''),
+      operator: str(['username', 'operator'], previous?.operator || ''),
+      password: keep(['password'], previous?.password),
+      basePath: str(['basePath', 'base_path'], previous?.basePath || ''),
+    };
+  }
+
   return {};
 }
 
@@ -212,6 +255,7 @@ export async function POST(req: NextRequest) {
     return apiError('请填写主机地址', 422);
   }
   if (driver === 'webdav' && !config.url) return apiError('请填写 WebDAV 服务地址', 422);
+  if ((driver === 'qiniu' || driver === 'upyun') && !config.bucket) return apiError('请填写 Bucket', 422);
   if (driver !== 'local' && driver !== 's3' && !String(body.public_url || '').trim()) {
     return apiError('这类存储需要填写公开访问域名，否则生成的链接无法直接访问', 422);
   }
@@ -326,37 +370,7 @@ export async function PUT(req: NextRequest) {
   }
   if (!DRIVERS.includes(driverType as DriverName)) return apiError('不支持的驱动类型', 422);
 
-  const probeKey = `__lark_probe/${Date.now()}-${Math.random().toString(16).slice(2)}.png`;
-  try {
-    const driver = getDriver({
-      id: 0,
-      name: 'probe',
-      driver: driverType,
-      config: encryptJSON(config),
-      publicUrl,
-      pathTemplate: '',
-      isDefault: 0,
-      enabled: 1,
-      createdAt: 0,
-    });
-    const png = await sharp({
-      create: { width: 2, height: 2, channels: 3, background: '#5b54ff' },
-    })
-      .png()
-      .toBuffer();
-
-    const started = Date.now();
-    await driver.put(probeKey, png, 'image/png');
-    const exists = await driver.exists(probeKey);
-    const readBack = await driver.get(probeKey);
-    await driver.delete(probeKey);
-
-    return apiOk({
-      ok: exists && readBack.length > 0,
-      latency_ms: Date.now() - started,
-      message: '写入、读取、删除均成功',
-    });
-  } catch (err) {
-    return apiError(`连接失败：${err instanceof Error ? err.message : '未知错误'}`);
-  }
+  const result = await probeStorage({ driver: driverType, config: encryptJSON(config), publicUrl } as never);
+  if (!result.ok) return apiError(`连接失败：${result.message}`);
+  return apiOk({ ok: true, latency_ms: result.latency, message: result.message });
 }

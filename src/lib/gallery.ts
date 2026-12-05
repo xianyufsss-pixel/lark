@@ -36,6 +36,7 @@ function publicCondition() {
   return and(
     eq(images.status, 'active'),
     eq(images.isPublic, 1),
+    eq(images.reviewStatus, 'approved'),
     isNull(images.deletedAt),
     or(isNull(images.expiresAt), gt(images.expiresAt, now())),
     sql`not (${inHiddenAlbum})`,
